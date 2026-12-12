@@ -809,21 +809,23 @@ export default function SourcesPanel({
       data-panel-state={isCollapsed ? 'collapsed' : 'expanded'}
       className="relative w-full min-w-0 overflow-hidden border-r border-[var(--border)] bg-[var(--sidebar-bg)] flex flex-col h-full"
     >
-      <button
-        type="button"
-        onClick={() => onCollapsedChange?.(!isCollapsed)}
-        aria-controls="sources-panel-content"
-        aria-expanded={!isCollapsed}
-        aria-label={isCollapsed ? 'Expand Sources' : 'Collapse Sources'}
-        title={isCollapsed ? 'Expand Sources' : 'Collapse Sources'}
-        className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] transition-base"
-      >
-        {isCollapsed ? (
-          <PanelLeftOpen className="w-4 h-4" />
-        ) : (
-          <PanelLeftClose className="w-4 h-4" />
-        )}
-      </button>
+      {onCollapsedChange && (
+        <button
+          type="button"
+          onClick={() => onCollapsedChange(!isCollapsed)}
+          aria-controls="sources-panel-content"
+          aria-expanded={!isCollapsed}
+          aria-label={isCollapsed ? 'Expand Sources' : 'Collapse Sources'}
+          title={isCollapsed ? 'Expand Sources' : 'Collapse Sources'}
+          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] transition-base"
+        >
+          {isCollapsed ? (
+            <PanelLeftOpen className="w-4 h-4" />
+          ) : (
+            <PanelLeftClose className="w-4 h-4" />
+          )}
+        </button>
+      )}
 
       <div
         id="sources-panel-content"

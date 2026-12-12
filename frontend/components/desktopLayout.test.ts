@@ -266,6 +266,19 @@ describe('desktop workspace layout', () => {
     expect(within(drawer).getByRole('button', { name: 'Audio summary' })).toBeTruthy();
   });
 
+  test('opens Sources in full in a drawer without expanding the desktop sidebar', () => {
+    useStore.setState({ documents: [], conversations: [], currentConversation: null });
+    render(createElement(Home));
+    fireEvent.click(screen.getByLabelText('Collapse Sources'));
+    fireEvent.click(screen.getByLabelText('Open Sources panel'));
+    const drawer = within(screen.getByRole('dialog', { name: 'Sources panel' }));
+
+    expect(drawer.getByRole('button', { name: 'Add Source' })).toBeTruthy();
+    expect(drawer.queryByLabelText(/^(Expand|Collapse) Sources$/)).toBeNull();
+    fireEvent.click(drawer.getByLabelText('Close Sources panel'));
+    expect(screen.getByLabelText('Expand Sources')).toBeTruthy();
+  });
+
   test('clears the local source filter when switching projects', () => {
     render(createElement(Home));
     fireEvent.change(screen.getByLabelText('Search sources'), { target: { value: 'First' } });

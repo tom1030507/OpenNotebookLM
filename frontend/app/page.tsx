@@ -37,16 +37,6 @@ export default function Home() {
   // 1440px and every panel cramped. Below `xl` they keep their own drawer.
   // Exactly one ConversationList is mounted either way.
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
-  const sourcesPanel = (
-    <SourcesPanel
-      isCollapsed={layoutState.sources}
-      onCollapsedChange={() => {
-        dispatchLayout({ type: 'toggle-panel', panel: 'sources' });
-      }}
-      isAddSourcesOpen={isAddSourcesOpen}
-      onAddSourcesOpenChange={setIsAddSourcesOpen}
-    />
-  );
   const showConversationsInSidebar = isDesktop && hasProject && !layoutState.sources;
 
   useEffect(() => {
@@ -71,19 +61,28 @@ export default function Home() {
         {/* Main Content Area — drawers below `lg`, bounded grid tracks at `lg` and up */}
         <ResponsiveLayout
           desktopStyle={getDesktopWorkspaceStyle(layoutState, hasProject && !isDesktop)}
-          sidebar={
+          sidebar={(isDrawer) => (
             // One wrapper in every state: swapping it in and out moved Sources
             // to a new tree position, which remounted it and refetched projects
             // on every load, collapse, and sign-out (the last without a session).
             <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1">{sourcesPanel}</div>
+              <div className="min-h-0 flex-1">
+                <SourcesPanel
+                  isCollapsed={!isDrawer && layoutState.sources}
+                  onCollapsedChange={isDrawer ? undefined : () => {
+                    dispatchLayout({ type: 'toggle-panel', panel: 'sources' });
+                  }}
+                  isAddSourcesOpen={isAddSourcesOpen}
+                  onAddSourcesOpenChange={setIsAddSourcesOpen}
+                />
+              </div>
               {showConversationsInSidebar && (
                 <div className="flex min-h-0 max-h-[38%] flex-col border-r border-t border-[var(--border)]">
                   <ConversationList embedded />
                 </div>
               )}
             </div>
-          }
+          )}
           conversationPanel={isDesktop ? undefined : (isDrawer, dismiss) => (
             // On a phone the drawer covered the conversation just chosen (#249).
             <ConversationList onConversationChosen={isDrawer ? dismiss : undefined} />
