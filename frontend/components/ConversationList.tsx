@@ -228,51 +228,46 @@ export default function ConversationList({
                             </button>
                           </div>
                         ) : (
-                          <div
-                            onClick={() => {
-                              selectConversation(conv);
-                              onConversationChosen?.();
-                            }}
-                            className="flex items-start gap-2 px-2 py-1 cursor-pointer"
-                          >
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm truncate" title={conv.title}>
+                          <div className="flex min-w-0 items-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectConversation(conv);
+                                onConversationChosen?.();
+                              }}
+                              aria-label={conv.title}
+                              aria-current={currentConversation?.id === conv.id ? 'true' : undefined}
+                              className="flex min-w-0 flex-1 flex-col items-stretch rounded-md px-2 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ring)]"
+                            >
+                              <span className="truncate text-sm" title={conv.title}>
                                 {conv.title}
-                              </p>
-                              <p className="text-xs text-[var(--muted-foreground)] flex items-center mt-0.5">
-                                {/* One line: in a narrow panel "2 minutes ago"
-                                    otherwise wraps. */}
-                                <span className="truncate">
-                                  {formatDistanceToNow(parseApiTimestamp(conv.created_at), { addSuffix: true })}
-                                </span>
-                              </p>
-                            </div>
+                              </span>
+                              <span className="mt-0.5 truncate text-xs text-[var(--muted-foreground)]">
+                                {formatDistanceToNow(parseApiTimestamp(conv.created_at), { addSuffix: true })}
+                              </span>
+                            </button>
 
-                            {/* Overlaid rather than in flow: at opacity-0 these
-                                still reserved their width, and the title lost it
-                                permanently. See the same note in SourcesPanel. */}
-                            <div className={`absolute right-2 top-2 flex items-center gap-1 rounded pl-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
-                              currentConversation?.id === conv.id
-                                ? 'bg-[var(--accent-bg)]'
-                                : 'bg-[var(--muted)]'
-                            }`}>
+                            {/* Overlay only when hovering is available; touch needs visible, separate targets. */}
+                            <div className={`mr-2 flex shrink-0 items-center gap-1 rounded pl-1 transition-opacity
+                              [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:absolute [@media(hover:hover)_and_(pointer:fine)]:right-2 [@media(hover:hover)_and_(pointer:fine)]:top-2 [@media(hover:hover)_and_(pointer:fine)]:mr-0 [@media(hover:hover)_and_(pointer:fine)]:opacity-0
+                              group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 ${
+                                currentConversation?.id === conv.id
+                                  ? 'bg-[var(--accent-bg)]'
+                                  : 'bg-[var(--muted)]'
+                              }`}>
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEdit(conv.id, conv.title);
-                                }}
-                                className="p-1 hover:bg-[var(--muted)] rounded"
+                                type="button"
+                                onClick={() => handleEdit(conv.id, conv.title)}
+                                className="grid place-items-center rounded p-1 hover:bg-[var(--muted)] [@media(pointer:coarse)]:min-h-[32px] [@media(pointer:coarse)]:min-w-[32px]"
                                 aria-label="Rename conversation"
                                 title="Rename conversation"
                               >
                                 <Edit2 className="w-3 h-3" />
                               </button>
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDelete(conv.id);
-                                }}
-                                className="p-1 hover:bg-[var(--card)] text-[var(--error)] rounded"
+                                type="button"
+                                onClick={() => handleDelete(conv.id)}
+                                className="grid place-items-center rounded p-1 text-[var(--error)] hover:bg-[var(--card)] [@media(pointer:coarse)]:min-h-[32px] [@media(pointer:coarse)]:min-w-[32px]"
                                 aria-label="Delete conversation"
                                 title="Delete conversation"
                               >

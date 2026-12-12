@@ -69,9 +69,17 @@ describe('ConversationList', () => {
     const chosen = vi.fn();
     render(<ConversationList onConversationChosen={chosen} />);
 
-    fireEvent.click(screen.getByText('Existing chat'));
+    const title = screen.getByRole('button', { name: 'Existing chat' });
+    expect(title.getAttribute('aria-current')).toBeNull();
+    fireEvent.click(title);
     expect(useStore.getState().currentConversation?.id).toBe(conversation.id);
     expect(chosen).toHaveBeenCalledTimes(1);
+    expect(title.getAttribute('aria-current')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename conversation' }));
+    expect(screen.getByRole('textbox')).toBeDefined();
+    expect(chosen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel rename' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'New Conversation' }));
     expect(chosen).toHaveBeenCalledTimes(2);
