@@ -198,6 +198,7 @@ export default function SourcesPanel({
 
   useEffect(() => {
     let active = true;
+    setSearchQuery('');
     if (!currentProjectId) {
       setSourceGroupsState(null);
       return () => { active = false; };

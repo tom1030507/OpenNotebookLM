@@ -266,6 +266,21 @@ describe('desktop workspace layout', () => {
     expect(within(drawer).getByRole('button', { name: 'Audio summary' })).toBeTruthy();
   });
 
+  test('clears the local source filter when switching projects', () => {
+    render(createElement(Home));
+    fireEvent.change(screen.getByLabelText('Search sources'), { target: { value: 'First' } });
+    expect(screen.queryByText('Second document')).toBeNull();
+
+    act(() => useStore.setState({
+      currentProject: { ...project, id: 'project-2', name: 'Next project' },
+      documents: [],
+    }));
+    act(() => useStore.setState({ documents: [documents[1]] }));
+
+    expect(screen.getByLabelText<HTMLInputElement>('Search sources').value).toBe('');
+    expect(screen.getByText('Second document')).toBeTruthy();
+  });
+
   test('collapses and restores Sources through Home without losing local state or focus', () => {
     const { container } = render(createElement(Home));
     const workspace = container.querySelector<HTMLElement>(
