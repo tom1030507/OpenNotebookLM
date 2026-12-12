@@ -223,7 +223,11 @@ test('exports the current project as Markdown', async ({ api, page }, testInfo) 
       && response.request().method() === 'GET',
   );
   const downloadPromise = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  // The two-second confirmation can disappear while the file is being read.
+  await Promise.all([
+    dialog.getByRole('button', { name: 'Export', exact: true }).click(),
+    expect(dialog.getByText('Exported!', { exact: true })).toBeVisible(),
+  ]);
   expect((await responsePromise).status()).toBe(200);
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe(`${project.name}.md`);
@@ -234,7 +238,6 @@ test('exports the current project as Markdown', async ({ api, page }, testInfo) 
   expect(markdown).toContain('## Documents');
   expect(markdown).toContain('### E2E Observatory Field Notes');
   expect(markdown).not.toContain(`# Project Summary: ${project.name}`);
-  await expect(dialog.getByText('Exported!', { exact: true })).toBeVisible();
   assertOneExportRequest();
 });
 
@@ -270,7 +273,10 @@ test('exports the selected conversation as Markdown', async ({ api, page }, test
       && response.request().method() === 'GET',
   );
   const downloadPromise = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await Promise.all([
+    dialog.getByRole('button', { name: 'Export', exact: true }).click(),
+    expect(dialog.getByText('Exported!', { exact: true })).toBeVisible(),
+  ]);
   expect((await responsePromise).status()).toBe(200);
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('Exportable Conversation.md');
@@ -279,7 +285,6 @@ test('exports the selected conversation as Markdown', async ({ api, page }, test
   const markdown = await readFile(savedPath as string, 'utf8');
   expect(markdown).toContain('What is the observatory access code?');
   expect(markdown).toContain('ORBIT-7319');
-  await expect(dialog.getByText('Exported!', { exact: true })).toBeVisible();
   assertOneExportRequest();
 });
 

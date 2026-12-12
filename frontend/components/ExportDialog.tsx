@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { 
   Download, 
@@ -29,6 +29,7 @@ export default function ExportDialog({ type, id, name, onClose }: ExportDialogPr
   const [format, setFormat] = useState<ConversationExportFormat>('markdown');
   const [isExporting, setIsExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const onCloseRef = useRef(onClose);
   const initialFocusRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -43,6 +44,17 @@ export default function ExportDialog({ type, id, name, onClose }: ExportDialogPr
     dialogRef,
     initialFocusRef,
   });
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!exportSuccess) return;
+    // Parent renders must not restart the countdown, and a stale timer would close the next dialog.
+    const timer = window.setTimeout(() => onCloseRef.current(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [exportSuccess]);
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -67,10 +79,6 @@ export default function ExportDialog({ type, id, name, onClose }: ExportDialogPr
       URL.revokeObjectURL(url);
       
       setExportSuccess(true);
-      setTimeout(() => {
-        setExportSuccess(false);
-        onClose();
-      }, 2000);
     } catch (error) {
       console.error('Export failed:', error);
       toast.error('Export failed. Please try again.');
