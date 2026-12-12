@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import type { Conversation, Project } from '@/lib/api';
 import api from '@/lib/api';
@@ -78,6 +79,23 @@ describe('ConversationList', () => {
     fireEvent.keyDown(title, { key: 'Enter' });
     expect(await screen.findByText('天文筆記')).toBeTruthy();
     expect(update).toHaveBeenCalledExactlyOnceWith(conversation.id, '天文筆記');
+  });
+
+  it('lets keyboard users open a conversation before its edit actions', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'getMessages').mockResolvedValue([]);
+    useStore.setState({ currentProject: project, conversations: [conversation] });
+    render(<ConversationList />);
+
+    screen.getByRole('button', { name: 'New Conversation' }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Existing chat' }));
+    await user.tab();
+    await user.keyboard('{Enter}{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rename conversation' }));
+    await user.tab({ shift: true });
+    await user.keyboard('{Enter}');
+    expect(useStore.getState().currentConversation?.id).toBe(conversation.id);
   });
 
   it('reports a chosen or new conversation so a drawer can close (#249)', () => {

@@ -103,6 +103,40 @@ test('answers from a ready source and persists messages and citation after reloa
   expect(assistantMessage.citations).toEqual(result.sources);
 });
 
+test.describe('touch conversations', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('shows row actions without hover and keeps them separate from opening a chat', async ({
+    api, page,
+  }, testInfo) => {
+    const { project } = await setupWorkspace(api, page, testInfo, 'touch-chat');
+    await api.createConversation(project.id, 'Friday observations');
+    await page.reload();
+    await page.getByRole('button', { name: 'Open Conversations panel' }).tap();
+    const drawer = page.getByRole('dialog', { name: 'Conversations panel' });
+    for (const name of ['Rename conversation', 'Delete conversation']) {
+      const action = drawer.getByRole('button', { name });
+      // Playwright considers transparent controls visible even at opacity zero.
+      expect(await action.evaluate((button) => button.checkVisibility({ checkOpacity: true }))).toBe(true);
+    }
+
+    const rename = drawer.getByRole('button', { name: 'Rename conversation' });
+    await rename.tap();
+    const title = drawer.getByRole('textbox', { name: 'Conversation name' });
+    await title.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+    await expect(title).toBeVisible();
+    await title.press('Escape');
+    await expect(rename).toBeFocused();
+
+    await rename.tap();
+    await title.fill('Saturday observations');
+    await title.press('Enter');
+    await expect(rename).toBeFocused();
+    await drawer.getByRole('button', { name: 'Saturday observations' }).tap();
+    await expect(drawer).toBeHidden();
+  });
+});
+
 test('renames, selects, and deletes conversations without creating blank ones', async ({ api, page }, testInfo) => {
   const { project } = await setupWorkspace(api, page, testInfo, 'conversation-crud');
   const conversationsUrl = `${runtime.browserApiUrl}/projects/${project.id}/conversations`;
