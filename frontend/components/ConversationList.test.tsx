@@ -59,6 +59,27 @@ describe('ConversationList', () => {
     expect(useStore.getState().conversations).toEqual([conversation]);
   });
 
+  it('keeps the rename field open while an input method handles Escape or Enter', async () => {
+    const update = vi.spyOn(api, 'updateConversation').mockResolvedValue({
+      ...conversation, title: '天文筆記',
+    });
+    useStore.setState({ currentProject: project, conversations: [conversation] });
+    render(<ConversationList />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename conversation' }));
+    const title = screen.getByRole('textbox');
+    fireEvent.change(title, { target: { value: '天文' } });
+
+    fireEvent.keyDown(title, { key: 'Escape', isComposing: true });
+    expect(screen.getByRole('textbox')).toBe(title);
+    fireEvent.keyDown(title, { key: 'Enter', isComposing: true });
+    expect(update).not.toHaveBeenCalled();
+
+    fireEvent.change(title, { target: { value: '天文筆記' } });
+    fireEvent.keyDown(title, { key: 'Enter' });
+    expect(await screen.findByText('天文筆記')).toBeTruthy();
+    expect(update).toHaveBeenCalledExactlyOnceWith(conversation.id, '天文筆記');
+  });
+
   it('reports a chosen or new conversation so a drawer can close (#249)', () => {
     vi.spyOn(api, 'getMessages').mockResolvedValue([]);
     useStore.setState({

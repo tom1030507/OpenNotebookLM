@@ -134,6 +134,35 @@ describe('ChatArea', () => {
     expect(createConversation).not.toHaveBeenCalled();
   });
 
+  it('leaves Enter to the input method until the question is committed', async () => {
+    vi.spyOn(api, 'fetchProjectOverview').mockResolvedValue({
+      project_name: project.name, overview: null, questions: [],
+    });
+    const query = vi.spyOn(api, 'streamQuery').mockResolvedValue({
+      answer: 'Friday', sources: [], chunks_used: 0, model_used: null, usage: {},
+      conversation_id: 'conversation-1', message_id: 'message-1',
+    });
+    vi.spyOn(api, 'getMessages').mockResolvedValue([]);
+    useStore.setState({
+      currentProject: project,
+      currentConversation: conversation('conversation-1', project.id),
+      documents: [readyDocument],
+    });
+    render(<ChatArea onAddSourcesOpenChange={() => undefined} />);
+    const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: '天文台' } });
+
+    expect(fireEvent.keyDown(composer, { key: 'Enter', isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })).toBe(true);
+    expect(composer.value).toBe('天文台');
+    expect(query).not.toHaveBeenCalled();
+
+    await userEvent.type(composer, '幾點開放？{Enter}');
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0].query).toBe('天文台幾點開放？');
+    expect(composer.value).toBe('');
+  });
+
   it('resizes the composer for multiline input and keeps the source badge clear', () => {
     useStore.setState({
       currentProject: project,

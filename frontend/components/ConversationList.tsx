@@ -204,6 +204,9 @@ export default function ConversationList({
                               value={editTitle}
                               onChange={(e) => setEditTitle(e.target.value)}
                               onKeyDown={(e) => {
+                                // Let Escape cancel a candidate or edit without dismissing the drawer.
+                                if (e.key === 'Escape') e.stopPropagation();
+                                if (e.nativeEvent.isComposing) return;
                                 if (e.key === 'Enter') handleSaveEdit();
                                 if (e.key === 'Escape') handleCancelEdit();
                               }}
