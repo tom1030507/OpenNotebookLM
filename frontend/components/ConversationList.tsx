@@ -31,6 +31,7 @@ export default function ConversationList({
 }: ConversationListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const restoreRenameFocus = React.useRef<string | null>(null);
   
   const {
     conversations,
@@ -47,21 +48,21 @@ export default function ConversationList({
     setEditTitle(currentTitle);
   };
 
+  const finishEdit = () => {
+    restoreRenameFocus.current = editingId;
+    setEditingId(null);
+    setEditTitle('');
+  };
+
   const handleSaveEdit = async () => {
     if (!editingId || !editTitle.trim()) return;
     
     try {
       await updateConversation(editingId, editTitle.trim());
-      setEditingId(null);
-      setEditTitle('');
+      finishEdit();
     } catch (error) {
       console.error('Failed to update conversation:', error);
     }
-  };
-
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setEditTitle('');
   };
 
   const handleDelete = async (id: string) => {
@@ -201,13 +202,17 @@ export default function ConversationList({
                           <div className="flex items-center gap-1 p-2">
                             <input
                               type="text"
+                              aria-label="Conversation name"
                               value={editTitle}
                               onChange={(e) => setEditTitle(e.target.value)}
                               onKeyDown={(e) => {
+                                // Let Escape cancel a candidate or edit without dismissing the drawer.
+                                if (e.key === 'Escape') e.stopPropagation();
+                                if (e.nativeEvent.isComposing) return;
                                 if (e.key === 'Enter') handleSaveEdit();
-                                if (e.key === 'Escape') handleCancelEdit();
+                                if (e.key === 'Escape') finishEdit();
                               }}
-                              className="flex-1 px-2 py-1 text-xs bg-[var(--card)] border border-[var(--input)] rounded focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
+                              className="min-w-0 flex-1 px-2 py-1 text-xs bg-[var(--card)] border border-[var(--input)] rounded focus:outline-none focus:ring-1 focus:ring-[var(--ring)]"
                               autoFocus
                             />
                             <button
@@ -219,7 +224,7 @@ export default function ConversationList({
                               <Check className="w-3 h-3" />
                             </button>
                             <button
-                              onClick={handleCancelEdit}
+                              onClick={finishEdit}
                               aria-label="Cancel rename"
                               title="Cancel rename"
                               className="p-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)] rounded"
@@ -228,39 +233,39 @@ export default function ConversationList({
                             </button>
                           </div>
                         ) : (
-                          <div
-                            onClick={() => {
-                              selectConversation(conv);
-                              onConversationChosen?.();
-                            }}
-                            className="flex items-start gap-2 px-2 py-1 cursor-pointer"
-                          >
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm truncate" title={conv.title}>
+                          <div className="flex items-center">
+                            <button
+                              type="button"
+                              aria-label={conv.title}
+                              aria-current={currentConversation?.id === conv.id ? 'true' : undefined}
+                              onClick={() => {
+                                selectConversation(conv);
+                                onConversationChosen?.();
+                              }}
+                              className="min-w-0 flex-1 rounded-lg px-2 py-1 text-left"
+                            >
+                              <span className="block truncate text-sm" title={conv.title}>
                                 {conv.title}
-                              </p>
-                              <p className="text-xs text-[var(--muted-foreground)] flex items-center mt-0.5">
-                                {/* One line: in a narrow panel "2 minutes ago"
-                                    otherwise wraps. */}
-                                <span className="truncate">
-                                  {formatDistanceToNow(parseApiTimestamp(conv.created_at), { addSuffix: true })}
-                                </span>
-                              </p>
-                            </div>
+                              </span>
+                              <span className="mt-0.5 block truncate text-xs text-[var(--muted-foreground)]">
+                                {formatDistanceToNow(parseApiTimestamp(conv.created_at), { addSuffix: true })}
+                              </span>
+                            </button>
 
-                            {/* Overlaid rather than in flow: at opacity-0 these
-                                still reserved their width, and the title lost it
-                                permanently. See the same note in SourcesPanel. */}
-                            <div className={`absolute right-2 top-2 flex items-center gap-1 rounded pl-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
+                            {/* Touch has no hover, so the actions need their own space beside the title. */}
+                            <div className={`absolute right-2 top-2 flex items-center gap-1 rounded pl-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:static pointer-coarse:mr-2 pointer-coarse:bg-transparent pointer-coarse:opacity-100 ${
                               currentConversation?.id === conv.id
                                 ? 'bg-[var(--accent-bg)]'
                                 : 'bg-[var(--muted)]'
                             }`}>
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEdit(conv.id, conv.title);
+                                ref={(button) => {
+                                  if (!button || restoreRenameFocus.current !== conv.id) return;
+                                  restoreRenameFocus.current = null;
+                                  // Removing the editor drops focus out of the drawer unless the user moved it.
+                                  if (document.activeElement === document.body) button.focus();
                                 }}
+                                onClick={() => handleEdit(conv.id, conv.title)}
                                 className="p-1 hover:bg-[var(--muted)] rounded"
                                 aria-label="Rename conversation"
                                 title="Rename conversation"
@@ -268,10 +273,7 @@ export default function ConversationList({
                                 <Edit2 className="w-3 h-3" />
                               </button>
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDelete(conv.id);
-                                }}
+                                onClick={() => handleDelete(conv.id)}
                                 className="p-1 hover:bg-[var(--card)] text-[var(--error)] rounded"
                                 aria-label="Delete conversation"
                                 title="Delete conversation"

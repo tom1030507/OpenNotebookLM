@@ -266,6 +266,34 @@ describe('desktop workspace layout', () => {
     expect(within(drawer).getByRole('button', { name: 'Audio summary' })).toBeTruthy();
   });
 
+  test('opens Sources in full in a drawer without expanding the desktop sidebar', () => {
+    useStore.setState({ documents: [], conversations: [], currentConversation: null });
+    render(createElement(Home));
+    fireEvent.click(screen.getByLabelText('Collapse Sources'));
+    fireEvent.click(screen.getByLabelText('Open Sources panel'));
+    const drawer = within(screen.getByRole('dialog', { name: 'Sources panel' }));
+
+    expect(drawer.getByRole('button', { name: 'Add Source' })).toBeTruthy();
+    expect(drawer.queryByLabelText(/^(Expand|Collapse) Sources$/)).toBeNull();
+    fireEvent.click(drawer.getByLabelText('Close Sources panel'));
+    expect(screen.getByLabelText('Expand Sources')).toBeTruthy();
+  });
+
+  test('clears the local source filter when switching projects', () => {
+    render(createElement(Home));
+    fireEvent.change(screen.getByLabelText('Search sources'), { target: { value: 'First' } });
+    expect(screen.queryByText('Second document')).toBeNull();
+
+    act(() => useStore.setState({
+      currentProject: { ...project, id: 'project-2', name: 'Next project' },
+      documents: [],
+    }));
+    act(() => useStore.setState({ documents: [documents[1]] }));
+
+    expect(screen.getByLabelText<HTMLInputElement>('Search sources').value).toBe('');
+    expect(screen.getByText('Second document')).toBeTruthy();
+  });
+
   test('collapses and restores Sources through Home without losing local state or focus', () => {
     const { container } = render(createElement(Home));
     const workspace = container.querySelector<HTMLElement>(
