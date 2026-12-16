@@ -5,9 +5,9 @@
 <h1 align="center">OpenNotebookLM</h1>
 
 <p align="center">
-  <b>Your sources. Your research workspace. Your choice of model.</b><br>
-  A self-hosted alternative to Google NotebookLM for reading, asking questions,<br>
-  and turning source material into notes, reports, mind maps, audio, and slides.
+  <b>A self-hosted alternative to Google NotebookLM.</b><br>
+  Ask questions about your sources, check the cited passages, and turn your findings<br>
+  into notes, reports, mind maps, audio overviews, or slides.
 </p>
 
 <p align="center">
@@ -20,9 +20,12 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#demo">Demo</a> ·
   <a href="#features">Features</a> ·
+  <a href="#supported-sources">Sources</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#configuration">Configuration</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
   <a href="#development">Development</a>
 </p>
 
@@ -30,18 +33,82 @@
   <img src=".github/assets/screenshot-workspace.png" alt="Understanding Transformers project with a PDF source, a generated answer with inline citations, and Studio tools and saved notes" width="1100">
 </p>
 
-Import a paper, a spreadsheet, a recording, or a set of links. Ask questions
-against the sources you select, inspect the passages behind each answer, and
-save useful results alongside your research. Share a project with other accounts
-when you want to work together.
+[Watch the 29-second demo](.github/assets/demo.mp4) or [try a question without an API key](#quick-start).
 
-Documents, extracted text, embeddings, conversations, and notes are stored on
-your server. Extraction, OCR, embeddings, speech recognition, and Kokoro audio
-overview synthesis run locally. When you choose a remote LLM, prompts and source
-excerpts used for generation are sent to that provider. A local LLM keeps text
-generation on your infrastructure. Slide narration and the browser-speech audio
-fallback use browser or operating-system voices, which may use a remote speech
-service. Initial model downloads and web imports also need network access.
+## Quick start
+
+You'll need Git, Docker Engine 25+, Docker Compose 2.20.2+, and several GB of
+RAM and disk space. The first run needs internet access to download models,
+even if you skip the LLM.
+
+### 1. Prepare the project
+
+```bash
+git clone https://github.com/tom1030507/OpenNotebookLM.git
+cd OpenNotebookLM
+cp .env.example .env
+```
+
+In the new `.env`, set `JWT_SECRET_KEY` to a unique random value. If you have
+Python installed, generate one with this command and paste the output after
+`JWT_SECRET_KEY=`.
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Choose how you want to answer questions. Edit the existing settings in `.env`.
+
+| Goal | Setting | What to expect |
+| --- | --- | --- |
+| Try retrieval without an API key | `LLM_MODE=none` | Chat shows relevant passages from your sources. |
+| Generate answers locally | `LLM_MODE=local` | Follow the [Ollama setup](#llm-providers) for the server URL, startup command, and model download. |
+| Generate answers with a hosted model | `LLM_MODE=openai` or `LLM_MODE=claude` | Set your [provider key and model ID](#llm-providers). The provider receives prompts and selected excerpts. |
+
+> [!IMPORTANT]
+> The default demo login is public. If others can reach this server, set
+> `SEED_DEMO_USER=false` **before the first start** and [create your own account](#accounts-and-sharing)
+> once the backend is running. This setting leaves existing demo accounts active.
+
+### 2. Start the services
+
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+Wait for the backend to become healthy, then open [the workspace](http://localhost:3000).
+For a private local trial, sign in with **demo** and password **demo1234**.
+If you see **Offline demo**, you're viewing a [read-only preview](#preview-without-a-backend).
+[Check the backend](#troubleshooting) before importing anything.
+
+### 3. Check your first answer
+
+1. Create a project and choose **Add Source**. Paste the following text with
+   the title **Field notes**.
+
+   > The team counted 42 nesting pairs on Pine Island in May. In June, the
+   > team counted 57 nesting pairs on the same island.
+
+2. Wait for **Ready**, select **Field notes**, and ask **How many nesting pairs
+   did the team count in June?**
+3. Check the answer against the source. Look for **57** in the June passage.
+   With a configured LLM, you can also [inspect the citation](#check-the-evidence-behind-an-answer)
+   and save the answer to a note.
+
+Stop the stack with `docker compose down`. Its named volumes retain your data.
+**`docker compose down --volumes` deletes those volumes.**
+
+## Where your data goes
+
+- **On your server** — Documents, extracted text, embeddings, conversations, and
+  notes stay in local storage. Extraction, OCR, embeddings, speech recognition,
+  and Kokoro audio synthesis run locally.
+- **Text generation** — A local model keeps generation on your infrastructure.
+  A remote LLM receives the prompt and source excerpts used for generation.
+- **Other network access** — Model downloads and web imports need a connection.
+  Slide narration and the browser speech fallback use browser or operating
+  system voices that may contact a remote speech service.
 
 ## Demo
 
@@ -71,15 +138,29 @@ Retake the media when the workspace or the demonstrated behavior changes.
 | **Collect sources** | Upload documents, images, or audio; import web pages, PDF URLs, YouTube videos or playlists, Markdown folders, Obsidian vaults, and Git repositories; paste text directly into a project. |
 | **Ask and verify** | Stream answers, ask follow-up questions, choose sources, and open inline citations at their supporting passage. Potentially unsupported citations are flagged for review. Math expressions render in chat and Markdown. |
 | **Explore a project** | Get an overview, suggested questions, and guides for individual sources. Set the chat role, custom instructions, answer length, and output language. |
-| **Keep useful work** | Write and edit notes, save cited answers and Studio outputs, and convert notes into searchable sources. Export individual or all notes as Markdown, PDF, or DOCX. |
+| **Take notes** | Write and edit notes, save cited answers and Studio outputs, and convert notes into searchable sources. |
 | **Create with Studio** | Generate cited reports in briefing, study guide, FAQ, timeline, or custom formats; mind maps; two-host audio; narrated slides; and tables with cited cells. Customize focus, audience, and length. |
 | **Practice what you read** | Generate flashcards and quizzes from selected sources. Mark cards for review, resume saved progress, and run timed quiz rounds with score history. |
-| **Export results** | Export conversations as Markdown, JSON, or text; projects as Markdown or JSON; mind maps as Markdown, SVG, or PNG; slides as PowerPoint; tables as CSV; flashcards as CSV or Anki-compatible text; quizzes as CSV or Markdown. Audio is stored as MP3. |
-| **Organize and collaborate** | Tag projects, group sources, choose a cover, duplicate or merge projects, inspect usage analytics, and grant viewer or editor access. Restore deleted projects, sources, and notes from Trash during the retention period. |
+| **Manage projects** | Tag projects, group sources, choose a cover, duplicate or merge projects, inspect usage analytics, and grant viewer or editor access. Restore deleted projects, sources, and notes from Trash during the retention period. |
 | **Find and refresh material** | Search source passages across accessible projects, including notes converted into sources. Re-sync URL and YouTube sources, watch a server folder, or discover web sources through an optional search provider. |
 | **Choose your model** | Use Claude, OpenAI, another OpenAI-compatible provider, or a local server such as Ollama. Select configured models per project or question. An extractive fallback works without a responding LLM. |
 | **Automate and administer** | Create personal API keys for scripts. Configured administrators can inspect server-wide usage and estimated costs. |
 | **Work across devices** | Use light or dark mode, collapse workspace panels, and open sources and Studio in drawers on smaller screens. |
+
+### Export formats
+
+| Content | Formats |
+| --- | --- |
+| Notes, individually or in bulk | Markdown, PDF, DOCX |
+| Conversations | Markdown, JSON, plain text |
+| Projects | Markdown, JSON |
+| Mind maps | Markdown, SVG, PNG |
+| Slides | PowerPoint, Markdown script |
+| Tables | CSV |
+| Flashcards | CSV, Anki-compatible text |
+| Quizzes | CSV, Markdown |
+
+The server stores synthesized audio as MP3.
 
 ### Supported sources
 
@@ -106,8 +187,8 @@ background queue, with progress and failures shown in the workspace.
 
 Sign in with **demo / demo1234** while the backend is unavailable to explore
 bundled sample sources, a cited answer, and a reading note. The **Offline demo**
-notice distinguishes this preview
-from a server account; it does not generate answers or save changes.
+notice identifies the preview. Uploads, edits, exports, and generation require a
+running backend.
 
 ![Offline demo showing bundled sources, a cited answer, a sample note, and the persistent demo notice](.github/assets/screenshot-offline-demo.png)
 
@@ -170,62 +251,12 @@ conversations remain private to that person.
 
 ![Project sharing dialog with a collaborator and viewer or editor role controls](.github/assets/screenshot-sharing.png)
 
-## Quick start
-
-Use Docker Engine 25+ and Docker Compose 2.20.2+ for the supplied stack. Allow
-several gigabytes of RAM and disk for the backend and downloaded models.
-
-```bash
-git clone https://github.com/tom1030507/OpenNotebookLM.git
-cd OpenNotebookLM
-cp .env.example .env
-```
-
-Edit `.env` before starting:
-
-1. Set `JWT_SECRET_KEY` to a unique random value. You can generate one with
-   `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-2. Configure an LLM provider using the examples below, or set `LLM_MODE=none` to
-   try source import and extractive answers without a model server or API key.
-
-```bash
-docker compose up -d --build
-docker compose ps
-```
-
-| Service | Address |
-| --- | --- |
-| Workspace | <http://localhost:3000> |
-| API documentation | <http://localhost:8000/docs> |
-| Liveness | <http://localhost:8000/healthz> |
-| Database readiness | <http://localhost:8000/readyz> |
-
-For a local trial, the sign-in page offers **demo / demo1234** by default.
-When the backend is unavailable, the same credentials open a frontend-only
-preview with bundled sample sources, conversations, citations, and notes.
-The workspace labels this mode explicitly; uploads, changes, exports, and model
-generation require a running backend.
-
-Create a project, choose **Add Source**, wait for the source to become **Ready**,
-and ask your first question. Models download on first use, so the first import,
-OCR request, transcription, or audio overview can take longer.
-
-> [!IMPORTANT]
-> Set `SEED_DEMO_USER=false` before making the deployment accessible to others,
-> and [create your own account](#accounts-and-sharing). The demo credentials are
-> published on the sign-in page. Public registration is closed by default in
-> Docker Compose.
-
-> [!NOTE]
-> Without a working LLM, chat returns extracted source text and the API reports
-> `model_used: "fallback"`. This is useful for testing retrieval, but it is not a
-> generated explanation. Generated project overviews and suggested questions
-> require a working provider.
-
-Stop the stack with `docker compose down`. Its named volumes retain your data.
-**`docker compose down --volumes` deletes those volumes.**
-
 ## Configuration
+
+[LLM providers](#llm-providers) · [Accounts and sharing](#accounts-and-sharing) ·
+[Rate limits](#rate-limits) · [Source discovery](#source-discovery-and-watched-folders) ·
+[Storage and upgrades](#storage-and-upgrades) · [Embeddings](#embeddings) ·
+[Redis](#optional-redis-cache)
 
 The annotated [`.env.example`](.env.example) lists backend settings;
 [`backend/app/config.py`](backend/app/config.py) defines their defaults and
@@ -480,6 +511,20 @@ Without Redis, the backend uses a bounded per-process memory cache. The bundled
 Redis service is internal to the Compose network, capped at 256 MB by default,
 and disposable: restarting it clears the cache. `CACHE_MAX_ENTRIES` and
 `REDIS_MAXMEMORY` control the respective limits.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Compose reports that `JWT_SECRET_KEY` is required | Set a nonempty value in the repository root's `.env`. Compose reads this file even when you have a separate `backend/.env`. |
+| The workspace shows **Offline demo** | Run `docker compose ps` and `docker compose logs --tail=100 backend`. First startup can take several minutes while models download. Once the backend is healthy, sign in again. |
+| Chat quotes passages and the API shows `model_used: "fallback"` | This is expected with `LLM_MODE=none`. For generated answers, overviews, and suggested questions, check the [provider settings](#llm-providers) and backend logs. |
+| The backend cannot connect to Ollama | For the bundled service, use `http://ollama:11434/v1` and start the `with-ollama` profile. Inside the backend container, `localhost` points to the backend itself. |
+| New API routes return 404 after a code update | Run `docker compose up -d --build` to rebuild the images from your checkout. Compose packages the backend code into the image. |
+
+Check [API liveness](http://localhost:8000/healthz) and
+[database readiness](http://localhost:8000/readyz) separately.
+The running backend lists its routes in the [API docs](http://localhost:8000/docs).
 
 ## How it works
 
