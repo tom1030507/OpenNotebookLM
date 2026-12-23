@@ -8,26 +8,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.database import SessionLocal, init_db
 from app.db.models import User
 from app.schemas import UserRegister
-from app.services.auth import AuthService, DuplicateUserError
-
-
-def _existing_identity(db: Session, username: str, email: str) -> Optional[User]:
-    """Return a row colliding with either bootstrap identity field.
-
-    Args:
-        db: SQLAlchemy session.
-        username: Requested account username.
-        email: Requested account email.
-
-    Returns:
-        Matching account, if any.
-    """
-    return db.query(User).filter(
-        (User.username == username) | (User.email == email)
-    ).first()
+from app.services.auth import AuthService, DuplicateUserError, find_account
 
 
 def create_user(
@@ -53,7 +38,7 @@ def create_user(
         DuplicateUserError: If username or email belongs to a different
             identity.
     """
-    existing = _existing_identity(db, username, email)
+    existing = find_account(db, username, email)
     if existing:
         if existing.username == username and existing.email == email:
             return existing, False
@@ -65,7 +50,7 @@ def create_user(
         # Another bootstrap process can win after the query above. Re-read after
         # rollback so an identical concurrent command is still idempotent.
         db.rollback()
-        existing = _existing_identity(db, username, email)
+        existing = find_account(db, username, email)
         if existing and existing.username == username and existing.email == email:
             return existing, False
         raise DuplicateUserError(
@@ -99,7 +84,7 @@ def main(
 
     initialize_database()
     with session_factory() as db:
-        existing = _existing_identity(db, args.username, args.email)
+        existing = find_account(db, args.username, args.email)
         if existing:
             if existing.username == args.username and existing.email == args.email:
                 print("User %s already exists." % args.username)
@@ -140,6 +125,12 @@ def main(
         except DuplicateUserError as exc:
             print(str(exc), file=sys.stderr)
             return 2
+
+        # Public registration refuses these addresses because it cannot tell who
+        # owns one. Whoever runs this command already controls the server.
+        if created and user.email.casefold() in get_settings().admin_emails_list:
+            user.is_admin = True
+            db.commit()
 
         action = "Created" if created else "User already exists for"
         print("%s user %s." % (action, user.username))

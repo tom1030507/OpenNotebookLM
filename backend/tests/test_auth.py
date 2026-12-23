@@ -120,22 +120,26 @@ def test_register_stores_only_a_bcrypt_hash():
         assert user.hashed_password.startswith("$2")
 
 
-def test_register_grants_configured_admin_without_exposing_role():
-    """An allowlisted new account is admin immediately, but the role stays private."""
+@pytest.mark.parametrize("email", ["operator@example.com", "Operator@Example.com"])
+def test_register_refuses_a_configured_admin_address(email):
+    """Nothing here proves who owns an address, so it cannot grant admin."""
+    register("already-here", email="already-here@example.com")
+    taken = register("someone-else", email="already-here@example.com")
     app.dependency_overrides[get_settings] = lambda: Settings(
         _env_file=None,
         admin_emails="operator@example.com",
     )
     try:
-        response = register("operator", email="operator@example.com")
+        response = register("operator", email=email)
     finally:
         app.dependency_overrides.pop(get_settings, None)
 
-    assert response.status_code == 200, response.text
-    assert "is_admin" not in response.json()
+    # The same answer as a taken address, so it does not reveal who the
+    # administrators are.
+    assert response.status_code == taken.status_code == 400
+    assert response.json() == taken.json()
     with TestingSessionLocal() as db:
-        user = db.query(User).filter(User.email == "operator@example.com").one()
-        assert user.is_admin is True
+        assert db.query(User).filter(User.username == "operator").count() == 0
 
 
 def test_register_rejects_a_duplicate_username():
@@ -153,6 +157,16 @@ def test_register_rejects_a_duplicate_email():
     register("edsger", email="shared@example.com")
 
     response = register("barbara", email="shared@example.com")
+
+    assert response.status_code == 400
+    assert "already" in response.json()["detail"].lower()
+
+
+def test_register_rejects_a_duplicate_email_in_another_case():
+    """Mail goes to the same person however the address is capitalised."""
+    register("grace", email="Grace@example.com")
+
+    response = register("not-grace", email="gRACE@EXAMPLE.com")
 
     assert response.status_code == 400
     assert "already" in response.json()["detail"].lower()

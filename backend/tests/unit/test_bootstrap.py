@@ -145,3 +145,23 @@ def test_a_password_the_api_would_reject_is_skipped_rather_than_stored():
 
         assert advertisement is None
         assert db.query(User).count() == 0
+
+
+def test_a_demo_address_held_in_another_case_does_not_stop_startup():
+    """Seeding runs on every start, so a clash must be skipped, not raised."""
+    sessions = database_factory()
+    service = AuthService(secret_key="unused-by-bootstrap")
+    with sessions() as db:
+        service.register_user(db, "somebody", "Demo@example.com", "their-password")
+
+        account = ensure_demo_account(
+            db,
+            service,
+            enabled=True,
+            username="demo",
+            email="demo@example.com",
+            password="demo1234",
+        )
+
+        assert account is None
+        assert db.query(User).count() == 1

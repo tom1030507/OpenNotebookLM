@@ -4,6 +4,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import Settings
 from app.db.models import Base, User
 from app.services.auth import AuthService
 from app.services.auth import DuplicateUserError
@@ -140,3 +141,39 @@ def test_cli_rejects_multibyte_password_over_bcrypt_byte_limit_without_leak(caps
     assert password not in output.out + output.err
     with sessions() as db:
         assert db.query(User).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("email", "is_admin"),
+    [("Operator@example.com", True), ("reader@example.com", False)],
+)
+def test_cli_grants_admin_to_a_configured_address(monkeypatch, email, is_admin):
+    """Whoever can run this command already controls the server."""
+    monkeypatch.setattr(
+        "scripts.create_user.get_settings",
+        lambda: Settings(_env_file=None, admin_emails="operator@example.com"),
+    )
+    sessions = database_factory()
+
+    assert main(
+        ["--username", "new-user", "--email", email],
+        password_reader=lambda prompt: "cli-secret-password",
+        session_factory=sessions,
+        initialize_database=lambda: None,
+    ) == 0
+
+    with sessions() as db:
+        assert db.query(User).one().is_admin is is_admin
+
+
+def test_create_user_rejects_the_same_address_in_another_case():
+    """Two accounts must not share one mailbox."""
+    sessions = database_factory()
+    service = AuthService(secret_key="unused-by-bootstrap")
+    with sessions() as db:
+        create_user(db, service, "operator", "operator@example.com", "first-password")
+
+        with pytest.raises(DuplicateUserError):
+            create_user(db, service, "other", "Operator@example.com", "other-password")
+
+        assert db.query(User).count() == 1

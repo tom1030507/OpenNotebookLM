@@ -143,19 +143,26 @@ async def register(
 
     Returns:
         Created account without password material.
+
+    Raises:
+        HTTPException: 400 when the username or email is taken, or the email is
+            reserved for an administrator.
     """
     try:
-        user = auth_service.register_user(
+        if user_data.email.casefold() in settings.admin_emails_list:
+            # Addresses are not verified here, and this one carries admin
+            # access. Answer as if it were taken, so the list stays private.
+            logger.warning(
+                "Refused public registration of an ADMIN_EMAILS address; create "
+                "that account with scripts.create_user instead",
+            )
+            raise DuplicateUserError("That username or email is already registered")
+        return auth_service.register_user(
             db,
             username=user_data.username,
             email=user_data.email,
             password=user_data.password,
         )
-        if user.email.casefold() in settings.admin_emails_list:
-            user.is_admin = True
-            db.commit()
-            db.refresh(user)
-        return user
     except DuplicateUserError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except ValueError as exc:

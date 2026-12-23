@@ -8,6 +8,7 @@ from typing import Optional
 import bcrypt
 import jwt
 import structlog
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -26,6 +27,25 @@ BCRYPT_MAX_PASSWORD_BYTES = 72
 
 class DuplicateUserError(Exception):
     """Raised when a username or email is already registered."""
+
+
+def find_account(db: Session, username: str, email: str) -> Optional[User]:
+    """Return an account already using either identity of a new one.
+
+    Addresses match whatever their case: mail for both spellings reaches one
+    person, and administrators are recognised by address without regard to case.
+
+    Args:
+        db: Database session.
+        username: Requested account username.
+        email: Requested account email.
+
+    Returns:
+        A colliding account, if any.
+    """
+    return db.query(User).filter(
+        (User.username == username) | (func.lower(User.email) == email.lower())
+    ).first()
 
 
 class AuthService:
@@ -69,10 +89,7 @@ class AuthService:
         password: str,
     ) -> User:
         """Create an account, or raise DuplicateUserError if it is taken."""
-        existing = db.query(User).filter(
-            (User.username == username) | (User.email == email)
-        ).first()
-        if existing:
+        if find_account(db, username, email):
             raise DuplicateUserError(
                 "That username or email is already registered"
             )
