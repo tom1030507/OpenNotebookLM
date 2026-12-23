@@ -1,9 +1,16 @@
-"""Pre-parser ASGI cap for file uploads and pasted-text request bodies."""
+"""Pre-parser ASGI caps for every request body."""
 import json
 from typing import Awaitable, Callable, Dict
 
 
 MULTIPART_ENVELOPE_ALLOWANCE_BYTES = 1024 * 1024
+
+# FastAPI reads a JSON body whole before it resolves the sign-in dependency, so
+# without a cap anybody who can reach the port decides how much memory a request
+# takes. The largest one the workspace sends is a video summary being exported
+# to slides: 500,000 characters, at most six bytes each once JSON-escaped, plus
+# a label and two ids per scene.
+MAX_OTHER_BODY_MB = 8
 
 
 class _UploadBodyTooLarge(Exception):
@@ -11,7 +18,7 @@ class _UploadBodyTooLarge(Exception):
 
 
 class UploadBodyLimitMiddleware:
-    """Reject oversized multipart file bodies before FastAPI parses the form."""
+    """Reject oversized request bodies before FastAPI parses them."""
 
     def __init__(
         self,
@@ -37,7 +44,7 @@ class UploadBodyLimitMiddleware:
         self.configured_limit_mb = configured_limit_mb
 
     async def __call__(self, scope: Dict, receive: Callable, send: Callable) -> None:
-        """Apply the cap to the source upload route and delegate other requests.
+        """Apply the cap for this route to the request body.
 
         Args:
             scope: ASGI connection scope.
@@ -47,41 +54,60 @@ class UploadBodyLimitMiddleware:
         Returns:
             None after either emitting 413 or completing the downstream app.
         """
-        if not self._is_limited_upload(scope):
+        if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
 
+        if self._is_source_upload(scope):
+            max_body_bytes = self.max_body_bytes
+            detail = "File size exceeds maximum of %sMB" % self.configured_limit_mb
+        else:
+            max_body_bytes = MAX_OTHER_BODY_MB * 1024 * 1024
+            detail = "Request body exceeds maximum of %sMB" % MAX_OTHER_BODY_MB
+
         declared_length = self._content_length(scope)
-        if declared_length is not None and declared_length > self.max_body_bytes:
-            await self._send_too_large(send)
+        if declared_length is not None and declared_length > max_body_bytes:
+            await self._send_too_large(send, detail)
             return
 
         consumed = 0
+        exceeded = False
+        response_started = False
 
         async def capped_receive():
-            nonlocal consumed
+            nonlocal consumed, exceeded
             message = await receive()
             if message.get("type") == "http.request":
                 consumed += len(message.get("body", b""))
-                if consumed > self.max_body_bytes:
+                if consumed > max_body_bytes:
+                    exceeded = True
                     raise _UploadBodyTooLarge()
             return message
 
-        try:
-            await self.app(scope, capped_receive, send)
-        except _UploadBodyTooLarge:
-            # Form parsing happens before dependencies and route code, so no
-            # response has started when this receiver raises. Crucially, do not
-            # drain more frames: continuing would defeat the ingress memory cap.
-            await self._send_too_large(send)
+        async def guarded_send(message):
+            nonlocal response_started
+            # FastAPI turns an error while reading a JSON body into a 400 of its
+            # own. Hold that back so every route answers with the same 413.
+            if exceeded and not response_started:
+                return
+            response_started = True
+            await send(message)
 
-    def _is_limited_upload(self, scope: Dict) -> bool:
-        """Return whether this is the multipart source upload endpoint."""
-        if scope.get("type") != "http" or scope.get("method") != "POST":
+        try:
+            await self.app(scope, capped_receive, guarded_send)
+        except _UploadBodyTooLarge:
+            pass
+        if exceeded and not response_started:
+            # Crucially, do not drain more frames: continuing would defeat the
+            # ingress memory cap.
+            await self._send_too_large(send, detail)
+
+    def _is_source_upload(self, scope: Dict) -> bool:
+        """Return whether this request carries a source of the configured size."""
+        if scope.get("method") != "POST":
             return False
         path = scope.get("path", "").rstrip("/")
-        # Pasted text arrives as JSON, which FastAPI reads whole before the
-        # route can check its size, so it needs the same pre-parse cap.
+        # Pasted text arrives as JSON but is a source like any uploaded file.
         if path.endswith("/upload-text"):
             return True
         if not path.endswith("/upload"):
@@ -108,12 +134,13 @@ class UploadBodyLimitMiddleware:
                 return value
         return None
 
-    async def _send_too_large(self, send: Callable[[Dict], Awaitable[None]]) -> None:
-        """Emit the stable JSON 413 response used by the upload route."""
-        body = json.dumps({
-            "detail": "File size exceeds maximum of %sMB"
-            % self.configured_limit_mb,
-        }).encode("utf-8")
+    @staticmethod
+    async def _send_too_large(
+        send: Callable[[Dict], Awaitable[None]],
+        detail: str,
+    ) -> None:
+        """Emit the stable JSON 413 response used by every route."""
+        body = json.dumps({"detail": detail}).encode("utf-8")
         await send({
             "type": "http.response.start",
             "status": 413,

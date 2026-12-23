@@ -29,7 +29,7 @@ app = FastAPI(
     debug=settings.debug,
 )
 
-# Starlette makes the most recently added middleware outermost. The upload
+# Starlette makes the most recently added middleware outermost. The body-size
 # guard must remain ahead of routing/form parsing, while CORS must wrap its
 # direct 413 so browser clients are allowed to read the stable error response.
 app.add_middleware(
