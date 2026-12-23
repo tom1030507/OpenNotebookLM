@@ -1125,7 +1125,7 @@ class TestConversationIsolation:
             project_id=project_id, user_id=env.bob_user.id
         ).delete()
         env.session.commit()
-        assert env.bob.get("/api/conversations/%s" % bob_conversation).status_code == 200
+        assert env.bob.get("/api/conversations/%s" % bob_conversation).status_code == 404
         assert env.bob.get(
             "/api/projects/%s/conversations" % project_id
         ).status_code == 404

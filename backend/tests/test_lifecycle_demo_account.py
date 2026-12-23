@@ -81,6 +81,18 @@ def test_second_startup_does_not_add_a_second_demo_account(monkeypatch, tmp_path
         assert db.query(User).filter(User.username == "demo").count() == 1
 
 
+def test_startup_closes_the_demo_account_once_the_deployment_opts_out(monkeypatch, tmp_path):
+    """Setting SEED_DEMO_USER=false has to be enough, whenever it is set."""
+    sessions = isolated_sessions(tmp_path)
+    run_startup(monkeypatch, sessions)
+
+    monkeypatch.setenv("SEED_DEMO_USER", "false")
+    run_startup(monkeypatch, sessions)
+
+    with sessions() as db:
+        assert not db.query(User).filter(User.username == "demo").one().is_active
+
+
 def test_startup_warns_about_retired_rate_limit_settings(monkeypatch, tmp_path):
     """#234: the two keys were never read; an operator still setting them
     is told so, instead of believing they relax a limit."""

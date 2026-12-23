@@ -122,7 +122,7 @@ export default function TopNav({ notebookTitle = "OpenNotebookLM" }: TopNavProps
   };
 
   const signOut = () => {
-    // Clears the stored account and the cookie the middleware gates on, so the
+    // Clears the stored account and the cookie the proxy gates on, so the
     // workspace is no longer reachable once the user has signed out.
     clearAccountState();
     clearSession();

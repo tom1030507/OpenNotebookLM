@@ -29,8 +29,23 @@ describe('ChangePasswordForm (#248)', () => {
     expect((await screen.findByRole('status')).textContent).toBe(
       'Password changed. Other sessions were signed out. API keys keep working until you revoke them.',
     );
-    expect(change).toHaveBeenCalledWith('old-password', 'new-password-1');
+    expect(change).toHaveBeenCalledWith('old-password', 'new-password-1', false);
     expect(screen.getByLabelText('Current password')).toHaveProperty('value', '');
+  });
+
+  it('revokes the API keys too when asked, and says so', async () => {
+    const change = vi.spyOn(api, 'changePassword').mockResolvedValue(undefined);
+    render(<ChangePasswordForm />);
+
+    const revoke = screen.getByRole('checkbox', { name: 'Also revoke all my API keys' });
+    fireEvent.click(revoke);
+    fill('old-password', 'new-password-1', 'new-password-1');
+
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'Password changed. Other sessions were signed out and all API keys were revoked.',
+    );
+    expect(change).toHaveBeenCalledWith('old-password', 'new-password-1', true);
+    expect(revoke).toHaveProperty('checked', false);
   });
 
   it('stops a mismatched confirmation before asking the server', () => {

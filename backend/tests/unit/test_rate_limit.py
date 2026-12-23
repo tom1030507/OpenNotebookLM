@@ -218,13 +218,46 @@ def test_concurrent_release_calls_decrement_the_limiter_exactly_once():
     assert limiter.release_calls == 1
 
 
-def test_forwarded_address_is_ignored_without_explicit_proxy_trust():
-    """A caller cannot rotate limiter keys by forging X-Forwarded-For."""
-    request = Request({
+def forwarded_request(*forwarded):
+    """Build a request whose direct peer is the nearest proxy.
+
+    Args:
+        forwarded: X-Forwarded-For header lines, in arrival order.
+
+    Returns:
+        The request a route would receive.
+    """
+    return Request({
         "type": "http",
         "client": ("198.51.100.20", 4321),
-        "headers": [(b"x-forwarded-for", b"203.0.113.9, 198.51.100.2")],
+        "headers": [(b"x-forwarded-for", line.encode("ascii")) for line in forwarded],
     })
 
+
+def test_forwarded_address_is_ignored_without_explicit_proxy_trust():
+    """A caller cannot rotate limiter keys by forging X-Forwarded-For."""
+    request = forwarded_request("203.0.113.9, 198.51.100.2")
+
     assert get_client_ip(request, trust_proxy_headers=False) == "198.51.100.20"
-    assert get_client_ip(request, trust_proxy_headers=True) == "203.0.113.9"
+    assert get_client_ip(request, trust_proxy_headers=True) == "198.51.100.2"
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "proxies", "expected"),
+    [
+        (["203.0.113.9"], 1, "203.0.113.9"),
+        (["6.6.6.6, 203.0.113.9"], 1, "203.0.113.9"),
+        (["6.6.6.6", "203.0.113.9"], 1, "203.0.113.9"),
+        (["6.6.6.6, 203.0.113.9, 192.0.2.7"], 2, "203.0.113.9"),
+        (["203.0.113.9"], 2, "203.0.113.9"),
+        ([" , "], 1, "198.51.100.20"),
+        ([], 1, "198.51.100.20"),
+    ],
+)
+def test_only_addresses_written_by_trusted_proxies_count(forwarded, proxies, expected):
+    """Each proxy appends the peer it saw, so entries before those are claims."""
+    request = forwarded_request(*forwarded)
+
+    assert get_client_ip(
+        request, trust_proxy_headers=True, trusted_proxy_count=proxies,
+    ) == expected

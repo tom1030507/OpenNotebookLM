@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { headers } from "next/headers";
 import NotificationProvider from "@/components/NotificationProvider";
 import DialogHost from "@/components/DialogHost";
 import { initializeTheme } from "@/lib/theme";
@@ -18,15 +19,20 @@ export const metadata: Metadata = {
   description: "Read your sources, ask questions with citations, and keep your research in one workspace.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Set by proxy.ts for this one response. Reading it also keeps every page from
+  // being prerendered, where Next.js could not put a nonce on its scripts.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
+
   return (
     <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeInitializationScript }} />
+        {/* Browsers hide a nonce from the page, so it never matches on hydration. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInitializationScript }} />
       </head>
       <body className="antialiased">
         <NotificationProvider />

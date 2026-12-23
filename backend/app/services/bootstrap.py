@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 import structlog
 
+from app.config import Settings
 from app.db.models import User
 from app.schemas import UserRegister
 from app.services.auth import AuthService, find_account
@@ -53,11 +54,54 @@ def advertised_demo_account(
     account = db.query(User).filter(
         (User.username == username) | (User.email == email)
     ).first()
-    if account is None:
+    if account is None or not account.is_active:
         return None
     if not auth_service.verify_password(password, account.hashed_password):
         return None
     return DemoAccount(username=account.username, password=password)
+
+
+def retire_demo_account(
+    db: Session,
+    auth_service: AuthService,
+    *,
+    username: str,
+    email: str,
+    password: str,
+) -> bool:
+    """Close a demo account whose password is still a published one.
+
+    Opting out used to stop the advertising only, so the account stayed open to
+    everybody who had seen the sign-in page before. An account whose password
+    somebody changed is theirs, and is left alone. Nothing is deleted:
+    ``scripts.reset_password`` opens the account again with a private password.
+
+    Args:
+        db: SQLAlchemy session.
+        auth_service: Password hashing/account service.
+        username: Configured demo username.
+        email: Configured demo email.
+        password: Configured demo password.
+
+    Returns:
+        True when this call closed the account.
+    """
+    account = find_account(db, username, email)
+    if account is None or not account.is_active:
+        return False
+    # Changing DEMO_PASSWORD never rotated a stored password, so the account may
+    # still have the one this project ships with.
+    published = {password, Settings.model_fields["demo_password"].default}
+    if not any(
+        auth_service.verify_password(candidate, account.hashed_password)
+        for candidate in published
+    ):
+        return False
+    account.is_active = False
+    # Otherwise the sessions of earlier visitors would return with the account.
+    account.token_version = User.token_version + 1
+    db.commit()
+    return True
 
 
 def ensure_demo_account(
@@ -99,8 +143,15 @@ def ensure_demo_account(
         )
         return None
 
-    if find_account(db, username, email) is None:
+    account = find_account(db, username, email)
+    if account is None:
         auth_service.register_user(db, username, email, password)
+    elif not account.is_active:
+        logger.warning(
+            "The demo account is closed and stays closed. To use it again, run "
+            "scripts.reset_password, or delete the account to seed a new one",
+            username=account.username,
+        )
 
     return advertised_demo_account(
         db,

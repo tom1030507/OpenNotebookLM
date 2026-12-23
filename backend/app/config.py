@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     ingestion_worker_concurrency: int = Field(default=1, ge=1, le=16)
     # Compose reads this same .env key; declare it so strict settings validation accepts it.
     watched_folder_host_path: Optional[str] = None
+    # Read by Docker Compose only; accepted here because both share one .env.
+    bind_address: Optional[str] = None
     watched_folder_root: Optional[str] = None
     trash_retention_days: int = Field(default=30, ge=1)
     
@@ -170,6 +172,9 @@ class Settings(BaseSettings):
     rate_limit_period: Optional[int] = None
     rate_limit_max_keys: int = 10000
     trust_proxy_headers: bool = False
+    # Proxies between a client and this API, counted from the API outwards.
+    # Only that many X-Forwarded-For entries were written by them.
+    trusted_proxy_count: int = Field(default=1, ge=1)
 
     # Cache
     redis_url: Optional[str] = None

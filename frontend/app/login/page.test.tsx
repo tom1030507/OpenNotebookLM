@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LoginPage from './page';
@@ -47,6 +48,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+
+describe('login page before the browser has loaded its scripts', () => {
+  it('cannot be submitted, so the password never ends up in the address', () => {
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(<LoginPage />);
+
+    // A press on the mode switch would be lost, so it waits as well.
+    expect(Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Register',
+    )).toHaveProperty('disabled', true);
+    // With its default button disabled a form ignores Enter as well. Submitted
+    // without scripts it would load /login?username=...&password=...
+    expect(container.querySelector('button[type="submit"]')).toHaveProperty('disabled', true);
+  });
+
+  it('keeps what was typed in the meantime', async () => {
+    vi.spyOn(api, 'getDemoAccount').mockResolvedValue({ username: 'demo', password: 'demo1234' });
+    const login = vi.spyOn(api, 'login').mockRejectedValue(new ApiError(401, 'Nope'));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(<LoginPage />);
+    container.querySelector<HTMLInputElement>('#username')!.value = 'ada';
+    container.querySelector<HTMLInputElement>('#password')!.value = 'typed-early';
+
+    render(<LoginPage />, { container, hydrate: true });
+    await screen.findByRole('button', { name: 'Use demo account' });
+    submit();
+
+    await waitFor(() => expect(login).toHaveBeenCalledWith({
+      username: 'ada',
+      password: 'typed-early',
+    }));
+    container.remove();
+  });
 });
 
 

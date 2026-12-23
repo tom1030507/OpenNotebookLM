@@ -1,10 +1,13 @@
 """Authentication router: register, sign in and identify the caller."""
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.orm import Session
 import structlog
 
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.config import Settings, get_settings
 from app.db.models import User
 from app.schemas import (
@@ -33,6 +36,10 @@ from app.routers.rate_limit import (
     limit_registration,
 )
 from app.services.rate_limit import SlidingWindowRateLimiter
+
+# The routes that hash or check a password are plain functions, which FastAPI
+# runs in its thread pool. bcrypt is slow on purpose, and on the event loop each
+# sign-in attempt, from anybody, would stop every other request for that long.
 
 router = APIRouter()
 logger = structlog.get_logger()
@@ -75,6 +82,47 @@ def require_public_registration(
         )
 
 
+def _account_for_token(
+    db: Session,
+    token: Optional[str],
+    auth_service: AuthService,
+) -> Optional[User]:
+    """Resolve a bearer token, whether an access token or a personal API key.
+
+    Args:
+        db: Database session.
+        token: Presented bearer token, if any.
+        auth_service: Token validation service.
+
+    Returns:
+        The active account it belongs to, or None.
+    """
+    if not token:
+        return None
+    return (
+        auth_service.get_user_from_token(db, token)
+        or get_user_from_api_key(db, token)
+    )
+
+
+def is_signed_in(authorization: Optional[str]) -> bool:
+    """Tell whether an Authorization header belongs to an active account.
+
+    For the body guard, which decides before FastAPI resolves any dependency.
+
+    Args:
+        authorization: The header's value, or None when it is absent.
+
+    Returns:
+        True when a protected route would accept the credentials.
+    """
+    scheme, token = get_authorization_scheme_param(authorization)
+    if scheme.lower() != "bearer":
+        return False
+    with SessionLocal() as db:
+        return _account_for_token(db, token, get_auth_service()) is not None
+
+
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
@@ -90,9 +138,7 @@ async def get_current_user(
     Returns:
         Active account identified by the token.
     """
-    user = token and auth_service.get_user_from_token(db, token)
-    if not user and token:
-        user = get_user_from_api_key(db, token)
+    user = _account_for_token(db, token, auth_service)
     if not user:
         raise _credentials_error()
     return user
@@ -127,7 +173,7 @@ async def get_current_user_jwt(
     response_model=UserResponse,
     dependencies=[Depends(require_public_registration), Depends(limit_registration)],
 )
-async def register(
+def register(
     user_data: UserRegister,
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
@@ -174,7 +220,7 @@ async def register(
     response_model=TokenResponse,
     dependencies=[Depends(limit_login)],
 )
-async def login(
+def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
@@ -227,7 +273,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/auth/password", response_model=TokenResponse)
-async def change_password(
+def change_password(
     change: PasswordChange,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -238,11 +284,11 @@ async def change_password(
     """Replace the caller's password after checking the current one (#248).
 
     Every access token issued before the change stops working, this caller's
-    included, so the response carries a new one. Personal API keys are listed
-    and revoked separately and stay valid.
+    included, so the response carries a new one. Personal API keys stay valid
+    unless the request asks for them to be revoked, because scripts use them.
 
     Args:
-        change: Current and new password.
+        change: Current and new password, and whether to revoke the API keys.
         db: Database session the caller's account was loaded in.
         current_user: Signed-in account.
         auth_service: Password hashing service.
@@ -272,8 +318,14 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The current password is incorrect.",
         )
-    auth_service.change_password(db, current_user, change.new_password)
-    logger.info("Password changed", user_id=current_user.id)
+    auth_service.change_password(
+        db, current_user, change.new_password, revoke_api_keys=change.revoke_api_keys,
+    )
+    logger.info(
+        "Password changed",
+        user_id=current_user.id,
+        api_keys_revoked=change.revoke_api_keys,
+    )
     return _token_response(auth_service, current_user)
 
 
@@ -359,7 +411,7 @@ async def delete_api_key(
     response_model=DemoAccountResponse,
     dependencies=[Depends(limit_demo_account_lookup)],
 )
-async def get_demo_account(
+def get_demo_account(
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
     settings: Settings = Depends(get_settings),

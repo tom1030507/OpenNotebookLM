@@ -22,10 +22,13 @@ from app.db.models import GitRepository, User
 from app.services.projects import ProjectService
 from app.services.trash import TrashService
 from app.routers.auth import get_current_user
+from app.routers.ingest import _begin_ingestion
 from app.routers.ownership import project_role, require_document, require_project
+from app.routers.rate_limit import get_concurrency_limiter, get_rate_limiter
 from app.services.project_analytics import get_project_analytics
 from app.services.watched_folders import resolve_watched_folder
 from app.services.llm import is_model_available
+from app.services.rate_limit import ConcurrencyLimiter, SlidingWindowRateLimiter
 from app.services.git_repositories import (
     GitRepositoryConflictError,
     GitRepositoryLimitError,
@@ -622,6 +625,8 @@ def import_git_repository(
     request: GitRepositoryImportRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),
+    concurrency_limiter: ConcurrencyLimiter = Depends(get_concurrency_limiter),
 ) -> GitRepositoryOperationResponse:
     """Import selected remote files into an editable project.
 
@@ -630,11 +635,16 @@ def import_git_repository(
         request: Remote URL, globs, and optional one-time token.
         db: Database session.
         current_user: Authenticated caller.
+        request_limiter: Shared request limiter.
+        concurrency_limiter: Shared active-import limiter.
 
     Returns:
         Counts and current settings for the imported repository.
     """
     project = require_project(db, project_id, current_user, min_role="editor")
+    # A clone holds a worker thread for as long as the remote takes to answer,
+    # so it counts as one of the account's imports for that whole time.
+    lease = _begin_ingestion(current_user.id, request_limiter, concurrency_limiter)
     try:
         repository, counts = GitRepositoryService(get_settings()).import_repository(
             db,
@@ -652,6 +662,8 @@ def import_git_repository(
         raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        lease.release()
     return _git_operation_response(repository, counts)
 
 
@@ -665,6 +677,8 @@ def sync_git_repository(
     request: GitRepositorySyncRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    request_limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),
+    concurrency_limiter: ConcurrencyLimiter = Depends(get_concurrency_limiter),
 ) -> GitRepositoryOperationResponse:
     """Re-fetch a project repository using an optional per-sync token.
 
@@ -674,6 +688,8 @@ def sync_git_repository(
         request: Optional one-time token.
         db: Database session.
         current_user: Authenticated caller.
+        request_limiter: Shared request limiter.
+        concurrency_limiter: Shared active-import limiter.
 
     Returns:
         Counts and current settings for the synchronized repository.
@@ -685,6 +701,7 @@ def sync_git_repository(
     ).first()
     if repository is None:
         raise HTTPException(status_code=404, detail="Git repository not found")
+    lease = _begin_ingestion(current_user.id, request_limiter, concurrency_limiter)
     try:
         repository, counts = GitRepositoryService(get_settings()).sync_repository(
             db,
@@ -698,6 +715,8 @@ def sync_git_repository(
         raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    finally:
+        lease.release()
     return _git_operation_response(repository, counts)
 
 

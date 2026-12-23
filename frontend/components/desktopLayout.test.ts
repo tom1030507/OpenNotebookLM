@@ -119,6 +119,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The value as a style reports it back: browsers write the zero in minmax(0, 1fr) as 0px. */
+const asReported = (
+  property: 'gridTemplateColumns' | 'gridTemplateRows',
+  value: unknown,
+): string => {
+  const probe = document.createElement('div');
+  probe.style[property] = String(value);
+  // An unreadable value reads back empty, and would match a missing style.
+  expect(probe.style[property]).not.toBe('');
+  return probe.style[property];
+};
+
 describe('desktop workspace layout', () => {
   // From the `xl` breakpoint up, conversations live in the left column with
   // Sources, so the grid has three tracks and the answer gets the rest.
@@ -168,9 +180,10 @@ describe('desktop workspace layout', () => {
       name: 'Ask anything about your sources',
     });
 
-    expect(workspace?.style.gridTemplateColumns).toBe(
+    expect(workspace?.style.gridTemplateColumns).toBe(asReported(
+      'gridTemplateColumns',
       getDesktopWorkspaceStyle(initialDesktopWorkspaceState).gridTemplateColumns,
-    );
+    ));
     expect(chat?.style.containerType).toBe('inline-size');
     expect(hero?.style.maxWidth).toBe('60rem');
     expect(icon?.style.width).toContain('cqw');
@@ -184,7 +197,9 @@ describe('desktop workspace layout', () => {
       '[data-layout="desktop-workspace"]',
     );
 
-    expect(workspace?.style.gridTemplateRows).toBe('minmax(0, 1fr)');
+    expect(workspace?.style.gridTemplateRows).toBe(
+      asReported('gridTemplateRows', 'minmax(0, 1fr)'),
+    );
   });
 
   test('keeps the start of an overflowing welcome screen reachable', () => {
@@ -214,7 +229,9 @@ describe('desktop workspace layout', () => {
       false,
     ).gridTemplateColumns;
 
-    expect(workspace?.style.gridTemplateColumns).toBe(noProjectColumns);
+    expect(workspace?.style.gridTemplateColumns).toBe(
+      asReported('gridTemplateColumns', noProjectColumns),
+    );
     expect(noProjectColumns).toBe(
       'clamp(15rem, 18vw, 18rem) minmax(0, 1fr) 0 3rem',
     );
@@ -233,10 +250,11 @@ describe('desktop workspace layout', () => {
       useStore.setState({ currentProject: project });
     });
 
-    expect(workspace?.style.gridTemplateColumns).toBe(
+    expect(workspace?.style.gridTemplateColumns).toBe(asReported(
+      'gridTemplateColumns',
       getDesktopWorkspaceStyle(initialDesktopWorkspaceState, true)
         .gridTemplateColumns,
-    );
+    ));
     expect(studio.getAttribute('data-panel-state')).toBe('expanded');
     expect(screen.getByRole('heading', { name: 'Conversations' })).toBeTruthy();
   });

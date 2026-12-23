@@ -77,6 +77,7 @@ class PasswordChange(BaseModel):
     """Replace the signed-in account's password; the new one follows sign-up's rules."""
     current_password: str = Field(..., min_length=1, max_length=72)
     new_password: str = Field(..., min_length=8, max_length=72)
+    revoke_api_keys: bool = False
 
     @field_validator("new_password")
     @classmethod

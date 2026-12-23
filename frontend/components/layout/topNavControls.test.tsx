@@ -305,7 +305,7 @@ describe('TopNav controls that were previously inert', () => {
     expect(window.localStorage.getItem('access_token')).toBeNull();
     expect(window.localStorage.getItem('auth_token')).toBeNull();
     expect(window.localStorage.getItem('user')).toBeNull();
-    // The middleware gates on the cookie, so signing out has to expire it too.
+    // The proxy gates on the cookie, so signing out has to expire it too.
     expect(document.cookie).not.toContain(AUTH_TOKEN_COOKIE);
     expect(replace).toHaveBeenCalledWith('/login');
     expect(useStore.getState()).toMatchObject({

@@ -14,6 +14,7 @@ export default function ChangePasswordForm() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [revokeApiKeys, setRevokeApiKeys] = useState(false);
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const id = useId();
@@ -27,13 +28,16 @@ export default function ChangePasswordForm() {
     setSaving(true);
     setOutcome(null);
     try {
-      await api.changePassword(currentPassword, newPassword);
+      await api.changePassword(currentPassword, newPassword, revokeApiKeys);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmation('');
+      setRevokeApiKeys(false);
       setOutcome({
         ok: true,
-        text: 'Password changed. Other sessions were signed out. API keys keep working until you revoke them.',
+        text: revokeApiKeys
+          ? 'Password changed. Other sessions were signed out and all API keys were revoked.'
+          : 'Password changed. Other sessions were signed out. API keys keep working until you revoke them.',
       });
     } catch (error) {
       setOutcome({
@@ -93,6 +97,14 @@ export default function ChangePasswordForm() {
           onChange={(event) => setConfirmation(event.target.value)}
           className={inputClassName}
         />
+      </label>
+      <label className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+        <input
+          type="checkbox"
+          checked={revokeApiKeys}
+          onChange={(event) => setRevokeApiKeys(event.target.checked)}
+        />
+        <span>Also revoke all my API keys</span>
       </label>
       {outcome && (
         <p

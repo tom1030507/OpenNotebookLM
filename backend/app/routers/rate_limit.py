@@ -37,22 +37,36 @@ def get_concurrency_limiter() -> ConcurrencyLimiter:
     return _concurrency_limiter
 
 
-def get_client_ip(request: Request, trust_proxy_headers: bool = False) -> str:
-    """Return the direct peer address used as the default limiter key.
+def get_client_ip(
+    request: Request,
+    trust_proxy_headers: bool = False,
+    trusted_proxy_count: int = 1,
+) -> str:
+    """Return the address used as the limiter key for one client.
+
+    Proxies append the peer they saw to whatever X-Forwarded-For arrived, so
+    only the last entries were written by the operator's own proxies. Reading
+    from the left would let a client pick its own key, and with it a fresh
+    allowance, by sending the header itself.
 
     Args:
         request: Incoming HTTP request.
         trust_proxy_headers: Whether an operator-authorized proxy may identify
             the original client.
+        trusted_proxy_count: How many of those proxies each request passes.
 
     Returns:
         Client address string.
     """
     if trust_proxy_headers:
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        original = forwarded.split(",", 1)[0].strip()
-        if original:
-            return original
+        entries = [
+            entry.strip()
+            for line in request.headers.getlist("X-Forwarded-For")
+            for entry in line.split(",")
+            if entry.strip()
+        ]
+        if entries:
+            return entries[-min(trusted_proxy_count, len(entries))]
     return request.client.host if request.client else "unknown"
 
 
@@ -170,7 +184,9 @@ def limit_registration(
         None when the request may continue.
     """
     if settings.rate_limit_enabled:
-        client_ip = get_client_ip(request, settings.trust_proxy_headers)
+        client_ip = get_client_ip(
+            request, settings.trust_proxy_headers, settings.trusted_proxy_count,
+        )
         enforce_rate_limit(limiter, "register:%s" % client_ip, 3, 3600)
 
 
@@ -201,7 +217,9 @@ def limit_login(
         None when the request may continue.
     """
     if settings.rate_limit_enabled:
-        client_ip = get_client_ip(request, settings.trust_proxy_headers)
+        client_ip = get_client_ip(
+            request, settings.trust_proxy_headers, settings.trusted_proxy_count,
+        )
         # The key is kept for a minute; no account name or email is longer.
         username = form_data.username.strip().lower()[:255]
         # Together, so an address past its ceiling cannot keep adding a new key
@@ -231,5 +249,7 @@ def limit_demo_account_lookup(
         None when the request may continue.
     """
     if settings.rate_limit_enabled:
-        client_ip = get_client_ip(request, settings.trust_proxy_headers)
+        client_ip = get_client_ip(
+            request, settings.trust_proxy_headers, settings.trusted_proxy_count,
+        )
         enforce_rate_limit(limiter, "demo-account:%s" % client_ip, 120, 60)

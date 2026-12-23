@@ -1,7 +1,7 @@
 /**
  * Browser-side session storage.
  *
- * The workspace reads its token from localStorage, but `middleware.ts` runs on
+ * The workspace reads its token from localStorage, but `proxy.ts` runs on
  * the server and can only see cookies. Sign-in therefore writes both, and
  * sign-out clears both, so the two never disagree about who is signed in.
  */
@@ -35,7 +35,7 @@ export interface SessionCredentialSnapshot {
 
 /**
  * Match cookie names exactly rather than accepting a similarly named cookie.
- * The middleware can authenticate a cookie-only browser session even when
+ * The proxy can authenticate a cookie-only browser session even when
  * localStorage is denied, so that cookie is a session credential too.
  */
 const hasCookie = (name: string): boolean => {
@@ -80,7 +80,7 @@ const isStoredSessionUser = (value: unknown): value is SessionUser => {
     && typeof user.email === 'string';
 };
 
-/** Record a signed-in session for both the client and the middleware. */
+/** Record a signed-in session for both the client and the proxy. */
 export const storeSession = (
   accessToken: string,
   user: SessionUser,

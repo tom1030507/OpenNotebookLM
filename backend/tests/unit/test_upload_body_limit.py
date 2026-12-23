@@ -1,6 +1,7 @@
 """ASGI-level multipart upload body-limit tests."""
 import asyncio
 
+import pytest
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
@@ -64,6 +65,7 @@ def test_declared_oversize_is_rejected_without_reading_or_calling_app():
         max_file_size_bytes=8,
         multipart_overhead_bytes=4,
         configured_limit_mb=50,
+        is_signed_in=lambda authorization: True,
     )
     asyncio.run(middleware(_upload_scope(content_length=13), receive, send))
 
@@ -109,6 +111,7 @@ def test_actual_multimessage_body_stops_at_first_frame_crossing_cap():
         max_file_size_bytes=8,
         multipart_overhead_bytes=4,
         configured_limit_mb=50,
+        is_signed_in=lambda authorization: True,
     )
     asyncio.run(middleware(_upload_scope(), receive, send))
 
@@ -118,13 +121,19 @@ def test_actual_multimessage_body_stops_at_first_frame_crossing_cap():
     assert sent[0]["status"] == 413
 
 
-def _run_json_request(body_frames, declared_length=None, path="/api/query"):
+def _run_json_request(
+    body_frames,
+    declared_length=None,
+    path="/api/query",
+    is_signed_in=lambda authorization: True,
+):
     """Send a JSON body through the guard into a real FastAPI JSON route.
 
     Args:
         body_frames: Body chunks in arrival order.
         declared_length: Optional Content-Length header value.
         path: Request path.
+        is_signed_in: Stands in for the check of the Authorization header.
 
     Returns:
         Response status, response body, and how many frames were read.
@@ -161,6 +170,7 @@ def _run_json_request(body_frames, declared_length=None, path="/api/query"):
         app,
         max_file_size_bytes=20 * MEBIBYTE,
         configured_limit_mb=20,
+        is_signed_in=is_signed_in,
     )
     asyncio.run(middleware(scope, receive, send))
     assert [message["type"] for message in sent] == [
@@ -212,6 +222,37 @@ def test_pasted_text_keeps_the_larger_upload_allowance():
     assert status == 200
 
 
+@pytest.mark.parametrize("declared_length", [15 * MEBIBYTE, None])
+def test_the_larger_allowance_is_only_for_signed_in_callers(declared_length):
+    """The route reads the whole body before it would ask who is calling."""
+    status, body, frames_read = _run_json_request(
+        [b"unread"],
+        declared_length=declared_length,
+        path="/api/projects/project/upload-text",
+        is_signed_in=lambda authorization: False,
+    )
+
+    assert status == 401
+    assert body == b'{"detail": "Could not validate credentials"}'
+    assert frames_read == 0
+
+
+def test_a_small_source_leaves_the_sign_in_check_to_the_route():
+    """Resolving the account twice is only worth it when much is at stake."""
+    def unexpected(authorization):
+        raise AssertionError("a small body was checked before the route")
+
+    body = b'{"query":"short"}'
+    status, _, _ = _run_json_request(
+        [body],
+        declared_length=len(body),
+        path="/api/projects/project/upload-text",
+        is_signed_in=unexpected,
+    )
+
+    assert status == 200
+
+
 def test_a_streaming_response_is_not_disturbed():
     """The guard only watches the request, never a response already under way."""
     app = FastAPI()
@@ -221,12 +262,34 @@ def test_a_streaming_response_is_not_disturbed():
         return StreamingResponse(iter(["one ", "two"]), media_type="text/plain")
 
     app.add_middleware(
-        UploadBodyLimitMiddleware, max_file_size_bytes=1, configured_limit_mb=1,
+        UploadBodyLimitMiddleware,
+        max_file_size_bytes=1,
+        configured_limit_mb=1,
+        is_signed_in=lambda authorization: True,
     )
     response = TestClient(app).post("/api/query/stream", json={"query": "x"})
 
     assert response.status_code == 200
     assert response.text == "one two"
+
+
+def test_the_app_checks_who_sends_a_large_source():
+    """The deployed app wires the guard to its real accounts."""
+    from app.main import app
+
+    sent = []
+
+    async def receive():
+        raise AssertionError("a large body without credentials was read")
+
+    async def send(message):
+        sent.append(message)
+
+    scope = _upload_scope(content_length=20 * MEBIBYTE)
+    asyncio.run(app(scope, receive, send))
+
+    assert sent[0]["status"] == 401
+    assert dict(sent[0]["headers"])[b"www-authenticate"] == b"Bearer"
 
 
 def test_app_cors_wraps_preparser_upload_rejection():
