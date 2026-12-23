@@ -16,8 +16,9 @@ the least role that can perform the action.
 | Add/remove sources, edit notes, chat settings | ✓ | ✓ | |
 | Rename/delete project, manage members | ✓ | | |
 
-Conversations are private to their creator. A document is readable only when
-owned by the caller or linked to a project they can currently see.
+Conversations are private to their creator, for as long as they can see the
+project. A document is readable only when owned by the caller or linked to a
+project they can currently see.
 
 **Not found and not yours are deliberately the same answer.** Returning 403 for a
 row that exists but belongs to someone else confirms the id is real, which is a
@@ -208,10 +209,12 @@ def require_document(
 
 
 def require_conversation(db: Session, conversation_id: str, user: User) -> Conversation:
-    """Return the conversation if this account owns the project holding it.
+    """Return the caller's conversation while they can see its project.
 
-    Conversations have no owner column of their own: `project_id` is NOT NULL, so
-    ownership always reaches them through the project.
+    A conversation belongs to whoever started it, and one from before owners
+    were recorded belongs to the project's owner. Either way the project has to
+    be visible: answers quote its sources, so a member who was removed must not
+    keep reading them.
 
     Args:
         db: Database session.
@@ -222,28 +225,23 @@ def require_conversation(db: Session, conversation_id: str, user: User) -> Conve
         The conversation.
 
     Raises:
-        HTTPException: 404 if it does not exist, or its project is not this
-            account's.
+        HTTPException: 404 if it does not exist, belongs to someone else, or its
+            project is no longer visible to this account.
     """
     conversation = db.query(Conversation).filter(
         Conversation.id == conversation_id
     ).first()
-    if not conversation:
+    if conversation is None:
         raise _not_found("conversation")
 
-    project = db.query(Project).filter(
-        Project.id == conversation.project_id,
-        Project.deleted_at.is_(None),
+    project = visible_projects(db, user).filter(
+        Project.id == conversation.project_id
     ).first()
     if project is None:
         raise _not_found("conversation")
 
-    if conversation.user_id == user.id:
-        return conversation
-    if (
-        conversation.user_id is not None
-        or project.user_id != user.id
-    ):
+    owner_id = conversation.user_id or project.user_id
+    if owner_id != user.id:
         raise _not_found("conversation")
     return conversation
 

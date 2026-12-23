@@ -222,6 +222,36 @@ def test_owner_can_change_and_remove_a_member(sharing_env):
     assert all(row["user_id"] != user_id for row in sharing_env.owner.get(base).json())
 
 
+def test_a_removed_member_loses_the_conversations_held_in_the_project(sharing_env):
+    """Answers quote the project's sources, so they end with the membership."""
+    project = make_project(sharing_env.owner)
+    base = "/api/projects/%s/members" % project["id"]
+    member = {"username": "share-alice", "role": "viewer"}
+    assert sharing_env.owner.post(base, json=member).status_code in (200, 201)
+    conversation_id = sharing_env.alice.post(
+        "/api/projects/%s/conversations" % project["id"], json={"title": "Private"},
+    ).json()["id"]
+    routes = [
+        ("GET", "/api/conversations/%s" % conversation_id),
+        ("GET", "/api/export/conversation/%s" % conversation_id),
+        ("PUT", "/api/conversations/%s" % conversation_id),
+        ("DELETE", "/api/conversations/%s" % conversation_id),
+    ]
+    assert sharing_env.alice.get(routes[0][1]).status_code == 200
+
+    sharing_env.owner.delete("%s/%s" % (base, sharing_env.alice_user.id))
+
+    for method, route in routes:
+        body = {"title": "Renamed"} if method == "PUT" else None
+        response = sharing_env.alice.request(method, route, json=body)
+        assert response.status_code == 404, (method, route)
+        assert response.json()["detail"] == "Conversation not found"
+
+    # The conversation is kept, and comes back with the membership.
+    assert sharing_env.owner.post(base, json=member).status_code in (200, 201)
+    assert sharing_env.alice.get(routes[0][1]).json()["title"] == "Private"
+
+
 def test_non_owner_cannot_reach_any_member_route(sharing_env):
     project = make_project(sharing_env.owner)
     base = "/api/projects/%s/members" % project["id"]

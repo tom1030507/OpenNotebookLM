@@ -382,7 +382,9 @@ and keep working until you revoke them.
 Use the share button beside the project title to add existing users as viewers
 or editors. Access is checked by the backend on every protected operation;
 unavailable or inaccessible resources return `404`. Shared projects expose
-sources and notes to their members, while conversations remain private.
+sources and notes to their members, while conversations remain private. Removing
+a member also ends their access to the conversations they started there, because
+answers quote the project's sources.
 
 For a deployment reachable over the network, put HTTPS in front of the app,
 configure the intended frontend origins with `CORS_ORIGINS`, and restrict the
