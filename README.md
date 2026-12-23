@@ -419,7 +419,9 @@ for local development only.
 Behind the bundled frontend every browser reaches the API from the frontend's own
 address, so per-address limits apply to the whole deployment there. Set
 `TRUST_PROXY_HEADERS=true` only when a reverse proxy you control sets
-`X-Forwarded-For`.
+`X-Forwarded-For`. If requests pass more than one of your proxies, set
+`TRUSTED_PROXY_COUNT` to how many, so an address the client wrote itself is never
+believed.
 
 ### Source discovery and watched folders
 

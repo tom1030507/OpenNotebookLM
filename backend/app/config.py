@@ -170,6 +170,9 @@ class Settings(BaseSettings):
     rate_limit_period: Optional[int] = None
     rate_limit_max_keys: int = 10000
     trust_proxy_headers: bool = False
+    # Proxies between a client and this API, counted from the API outwards.
+    # Only that many X-Forwarded-For entries were written by them.
+    trusted_proxy_count: int = Field(default=1, ge=1)
 
     # Cache
     redis_url: Optional[str] = None
