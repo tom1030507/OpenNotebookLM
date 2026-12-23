@@ -8,7 +8,7 @@ import structlog
 
 from app.db.models import User
 from app.schemas import UserRegister
-from app.services.auth import AuthService
+from app.services.auth import AuthService, find_account
 
 logger = structlog.get_logger()
 
@@ -99,10 +99,7 @@ def ensure_demo_account(
         )
         return None
 
-    already_present = db.query(User).filter(
-        (User.username == username) | (User.email == email)
-    ).first()
-    if already_present is None:
+    if find_account(db, username, email) is None:
         auth_service.register_user(db, username, email, password)
 
     return advertised_demo_account(

@@ -143,19 +143,26 @@ async def register(
 
     Returns:
         Created account without password material.
+
+    Raises:
+        HTTPException: 400 when the username or email is taken, or the email is
+            reserved for an administrator.
     """
     try:
-        user = auth_service.register_user(
+        if user_data.email.casefold() in settings.admin_emails_list:
+            # Addresses are not verified here, and this one carries admin
+            # access. Answer as if it were taken, so the list stays private.
+            logger.warning(
+                "Refused public registration of an ADMIN_EMAILS address; create "
+                "that account with scripts.create_user instead",
+            )
+            raise DuplicateUserError("That username or email is already registered")
+        return auth_service.register_user(
             db,
             username=user_data.username,
             email=user_data.email,
             password=user_data.password,
         )
-        if user.email.casefold() in settings.admin_emails_list:
-            user.is_admin = True
-            db.commit()
-            db.refresh(user)
-        return user
     except DuplicateUserError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except ValueError as exc:
@@ -194,7 +201,23 @@ async def login(
             headers=BEARER_CHALLENGE,
         )
 
-    return TokenResponse(access_token=auth_service.create_access_token(user.username))
+    return _token_response(auth_service, user)
+
+
+def _token_response(auth_service: AuthService, user: User) -> TokenResponse:
+    """Sign the account in with a token of its current version.
+
+    Args:
+        auth_service: Token service.
+        user: Account whose credentials were just verified.
+
+    Returns:
+        Signed bearer token response.
+    """
+    return TokenResponse(access_token=auth_service.create_access_token(
+        user.username,
+        user.token_version,
+    ))
 
 
 @router.get("/auth/me", response_model=UserResponse)
@@ -203,7 +226,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
-@router.post("/auth/password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/auth/password", response_model=TokenResponse)
 async def change_password(
     change: PasswordChange,
     db: Session = Depends(get_db),
@@ -214,6 +237,10 @@ async def change_password(
 ):
     """Replace the caller's password after checking the current one (#248).
 
+    Every access token issued before the change stops working, this caller's
+    included, so the response carries a new one. Personal API keys are listed
+    and revoked separately and stay valid.
+
     Args:
         change: Current and new password.
         db: Database session the caller's account was loaded in.
@@ -223,7 +250,7 @@ async def change_password(
         settings: Demo-account and rate-limit settings.
 
     Returns:
-        An empty 204 response once the new password is stored.
+        A new access token once the new password is stored.
 
     Raises:
         HTTPException: 403 for the shared demo account, 400 for a wrong
@@ -245,10 +272,9 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The current password is incorrect.",
         )
-    current_user.hashed_password = auth_service.hash_password(change.new_password)
-    db.commit()
+    auth_service.change_password(db, current_user, change.new_password)
     logger.info("Password changed", user_id=current_user.id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return _token_response(auth_service, current_user)
 
 
 @router.post(

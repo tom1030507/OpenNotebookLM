@@ -3,28 +3,10 @@ from itertools import islice
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlsplit
 
+from app.utils.youtube import is_youtube_url
+
 
 MAX_YOUTUBE_PLAYLIST_VIDEOS = 50
-
-
-def is_youtube_url(url: str) -> bool:
-    """Return whether a URL points to YouTube or its short-link host.
-
-    Args:
-        url: Candidate source URL.
-
-    Returns:
-        True for a YouTube video or playlist host.
-    """
-    hostname = (urlsplit(url).hostname or "").lower()
-    return hostname in {
-        "youtu.be",
-        "www.youtu.be",
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "music.youtube.com",
-    }
 
 
 def is_youtube_playlist_url(url: str) -> bool:
@@ -79,6 +61,8 @@ def expand_youtube_playlist(
         "extract_flat": "in_playlist",
         "ignoreerrors": True,
         "playlistend": MAX_YOUTUBE_PLAYLIST_VIDEOS + 1,
+        # Keeps yt-dlp's generic extractor from fetching a non-YouTube address.
+        "allowed_extractors": ["youtube.*"],
     }
     with factory(options) as downloader:
         info = downloader.extract_info(url, download=False)

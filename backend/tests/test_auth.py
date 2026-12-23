@@ -1,6 +1,8 @@
 """Tests for the authentication API."""
 import hashlib
+from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -118,22 +120,26 @@ def test_register_stores_only_a_bcrypt_hash():
         assert user.hashed_password.startswith("$2")
 
 
-def test_register_grants_configured_admin_without_exposing_role():
-    """An allowlisted new account is admin immediately, but the role stays private."""
+@pytest.mark.parametrize("email", ["operator@example.com", "Operator@Example.com"])
+def test_register_refuses_a_configured_admin_address(email):
+    """Nothing here proves who owns an address, so it cannot grant admin."""
+    register("already-here", email="already-here@example.com")
+    taken = register("someone-else", email="already-here@example.com")
     app.dependency_overrides[get_settings] = lambda: Settings(
         _env_file=None,
         admin_emails="operator@example.com",
     )
     try:
-        response = register("operator", email="operator@example.com")
+        response = register("operator", email=email)
     finally:
         app.dependency_overrides.pop(get_settings, None)
 
-    assert response.status_code == 200, response.text
-    assert "is_admin" not in response.json()
+    # The same answer as a taken address, so it does not reveal who the
+    # administrators are.
+    assert response.status_code == taken.status_code == 400
+    assert response.json() == taken.json()
     with TestingSessionLocal() as db:
-        user = db.query(User).filter(User.email == "operator@example.com").one()
-        assert user.is_admin is True
+        assert db.query(User).filter(User.username == "operator").count() == 0
 
 
 def test_register_rejects_a_duplicate_username():
@@ -151,6 +157,16 @@ def test_register_rejects_a_duplicate_email():
     register("edsger", email="shared@example.com")
 
     response = register("barbara", email="shared@example.com")
+
+    assert response.status_code == 400
+    assert "already" in response.json()["detail"].lower()
+
+
+def test_register_rejects_a_duplicate_email_in_another_case():
+    """Mail goes to the same person however the address is capitalised."""
+    register("grace", email="Grace@example.com")
+
+    response = register("not-grace", email="gRACE@EXAMPLE.com")
 
     assert response.status_code == 400
     assert "already" in response.json()["detail"].lower()
@@ -424,6 +440,33 @@ def test_one_address_still_has_a_ceiling_across_usernames():
     assert responses[-1].status_code == 429
 
 
+def test_a_blocked_address_cannot_use_up_the_limiter_for_everyone():
+    """Every scope shares one bounded limiter, so refusals must cost nothing."""
+    limiter = SlidingWindowRateLimiter(max_keys=150)
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        responses = [get_token(f"made-up-{index}") for index in range(200)]
+    finally:
+        app.dependency_overrides[get_rate_limiter] = lambda: disabled_rate_limiter
+
+    assert [response.status_code for response in responses[:100]] == [401] * 100
+    assert {response.status_code for response in responses[100:]} == {429}
+    assert limiter.check("query:somebody-else", 1, 60).allowed
+
+
+def test_an_endless_username_is_not_kept_by_the_limiter():
+    """A key outlives its request by a minute, so its size has to be bounded."""
+    limiter = SlidingWindowRateLimiter()
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        response = get_token("x" * 100_000)
+    finally:
+        app.dependency_overrides[get_rate_limiter] = lambda: disabled_rate_limiter
+
+    assert response.status_code == 401
+    assert max(len(key) for key in limiter._buckets) < 400
+
+
 def test_reading_the_demo_hint_does_not_spend_sign_in_attempts():
     """The login page reads the hint on every load; that used to cost an
     attempt from the same allowance as the password check (#232)."""
@@ -576,9 +619,73 @@ def test_password_change_replaces_the_old_password():
 
     response = change_password(token, "correct-horse", "battery-staple")
 
-    assert response.status_code == 204
+    assert response.status_code == 200
     assert get_token("pat", "correct-horse").status_code == 401
     assert get_token("pat", "battery-staple").status_code == 200
+
+
+def me(token):
+    """Ask who a bearer credential belongs to."""
+    return client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+
+def test_password_change_signs_out_every_earlier_session():
+    """A password is often changed because somebody else got in."""
+    register("robin")
+    elsewhere = get_token("robin").json()["access_token"]
+    here = get_token("robin").json()["access_token"]
+
+    response = change_password(here, "correct-horse", "battery-staple")
+
+    assert me(elsewhere).status_code == 401
+    assert me(here).status_code == 401
+    renewed = response.json()
+    assert renewed["token_type"] == "bearer"
+    assert me(renewed["access_token"]).json()["username"] == "robin"
+    assert me(get_token("robin", "battery-staple").json()["access_token"]).status_code == 200
+
+
+def test_password_change_leaves_other_accounts_signed_in():
+    """Only the account whose password changed loses its sessions."""
+    register("sasha")
+    register("toni")
+    other = get_token("toni").json()["access_token"]
+
+    change_password(get_token("sasha").json()["access_token"], "correct-horse", "battery-staple")
+
+    assert me(other).status_code == 200
+
+
+def test_a_refused_password_change_keeps_sessions():
+    """A wrong current password must not work as a remote sign-out."""
+    register("uma")
+    token = get_token("uma").json()["access_token"]
+
+    assert change_password(token, "not-my-password", "battery-staple").status_code == 400
+    assert me(token).status_code == 200
+
+
+def test_password_change_keeps_personal_api_keys():
+    """Keys are listed and revoked one by one, so automation keeps running."""
+    token, key = create_api_key("vera")
+
+    assert change_password(token, "correct-horse", "battery-staple").status_code == 200
+    assert me(key.json()["api_key"]).status_code == 200
+
+
+def test_a_token_from_before_the_upgrade_lasts_until_the_password_changes():
+    """Upgrading signs nobody out, yet such a token is revoked like any other."""
+    register("wren")
+    old_token = jwt.encode(
+        {"sub": "wren", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        "test-secret-key",
+        algorithm="HS256",
+    )
+    assert me(old_token).status_code == 200
+
+    change_password(old_token, "correct-horse", "battery-staple")
+
+    assert me(old_token).status_code == 401
 
 
 def test_password_change_requires_the_current_password():

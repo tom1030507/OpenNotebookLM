@@ -26,7 +26,9 @@ describe('ChangePasswordForm (#248)', () => {
 
     fill('old-password', 'new-password-1', 'new-password-1');
 
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', 'Password changed.');
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'Password changed. Other sessions were signed out. API keys keep working until you revoke them.',
+    );
     expect(change).toHaveBeenCalledWith('old-password', 'new-password-1');
     expect(screen.getByLabelText('Current password')).toHaveProperty('value', '');
   });

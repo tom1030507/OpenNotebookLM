@@ -31,7 +31,10 @@ export default function ChangePasswordForm() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmation('');
-      setOutcome({ ok: true, text: 'Password changed.' });
+      setOutcome({
+        ok: true,
+        text: 'Password changed. Other sessions were signed out. API keys keep working until you revoke them.',
+      });
     } catch (error) {
       setOutcome({
         ok: false,

@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import api from './api';
-import { AUTH_TOKEN_COOKIE, clearSession, storeSession } from './session';
+import { AUTH_TOKEN_COOKIE, clearSession, readAccessToken, storeSession } from './session';
 import useStore from '@/store/useStore';
 
 
@@ -466,4 +466,34 @@ describe('deferred 401 session boundaries', () => {
       expect(document.cookie).not.toContain(`${AUTH_TOKEN_COOKIE}=`);
     },
   );
+});
+
+
+describe('changing the password', () => {
+  const answerWith = (accessToken: string) => vi.fn().mockResolvedValue(
+    jsonResponse({ access_token: accessToken, token_type: 'bearer' }),
+  );
+
+  it('continues with the token that replaces the revoked one', async () => {
+    storeSession('old-token', { username: 'ada', email: 'ada@example.com' });
+    vi.stubGlobal('fetch', answerWith('new-token'));
+
+    await api.changePassword('old-password', 'new-password-1');
+
+    expect(readAccessToken()).toBe('new-token');
+    expect(window.localStorage.getItem('auth_token')).toBe('new-token');
+    expect(document.cookie).toContain('auth_token=new-token');
+    expect(JSON.parse(window.localStorage.getItem('user') as string).username).toBe('ada');
+  });
+
+  it('does not sign back in after a sign-out while it was running', async () => {
+    storeSession('old-token', { username: 'ada', email: 'ada@example.com' });
+    vi.stubGlobal('fetch', answerWith('new-token'));
+
+    const pending = api.changePassword('old-password', 'new-password-1');
+    clearSession();
+    await pending;
+
+    expect(readAccessToken()).toBeNull();
+  });
 });

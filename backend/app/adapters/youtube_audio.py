@@ -109,6 +109,9 @@ class YouTubeAudioTranscriber:
             "no_warnings": True,
             "noplaylist": True,
             "format": "bestaudio/best",
+            # Without this yt-dlp falls back to its generic extractor, which
+            # fetches any address, including ones only the server can reach.
+            "allowed_extractors": ["youtube"],
         }
         if output_template:
             options["outtmpl"] = output_template

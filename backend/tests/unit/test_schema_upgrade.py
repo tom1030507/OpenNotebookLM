@@ -187,6 +187,7 @@ class TestUpgrade:
             "projects.user_id",
             "projects.watched_folder",
             "users.is_admin",
+            "users.token_version",
         ]
         inspector = inspect(old_database)
         for table, column, _, _ in ADDED_COLUMNS:

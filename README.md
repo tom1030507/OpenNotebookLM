@@ -376,6 +376,9 @@ Copy each key when it is shown; the server stores only its hash. Send it as
 `Authorization: Bearer onlm_your_key`. Keys inherit the account's data access and
 rate limits; creating or revoking keys requires a login session.
 
+Changing a password signs the account out everywhere else. API keys are separate
+and keep working until you revoke them.
+
 Use the share button beside the project title to add existing users as viewers
 or editors. Access is checked by the backend on every protected operation;
 unavailable or inaccessible resources return `404`. Shared projects expose
@@ -386,8 +389,11 @@ configure the intended frontend origins with `CORS_ORIGINS`, and restrict the
 published ports as appropriate for your host.
 
 Set `ADMIN_EMAILS` to a comma-separated list of account email addresses to grant
-access to the server usage overview. Cost totals are estimates controlled by
-`ESTIMATED_COST_PER_1K_TOKENS_USD`.
+access to the server usage overview. Create those accounts with
+`scripts.create_user`: public registration refuses the listed addresses, because
+it does not verify who owns one. If an account with the address already exists,
+check whose it is before listing it; access is granted at the next start. Cost
+totals are estimates controlled by `ESTIMATED_COST_PER_1K_TOKENS_USD`.
 
 #### Rate limits
 

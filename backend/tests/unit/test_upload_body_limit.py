@@ -1,7 +1,13 @@
 """ASGI-level multipart upload body-limit tests."""
 import asyncio
 
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
+
 from app.middleware.upload_body_limit import UploadBodyLimitMiddleware
+
+MEBIBYTE = 1024 * 1024
 
 
 def _upload_scope(content_length=None, origin=None):
@@ -112,37 +118,115 @@ def test_actual_multimessage_body_stops_at_first_frame_crossing_cap():
     assert sent[0]["status"] == 413
 
 
-def test_non_upload_request_is_not_capped():
-    """The multipart allowance does not alter unrelated request bodies."""
-    downstream_called = False
+def _run_json_request(body_frames, declared_length=None, path="/api/query"):
+    """Send a JSON body through the guard into a real FastAPI JSON route.
+
+    Args:
+        body_frames: Body chunks in arrival order.
+        declared_length: Optional Content-Length header value.
+        path: Request path.
+
+    Returns:
+        Response status, response body, and how many frames were read.
+    """
+    app = FastAPI()
+
+    @app.post("/api/query")
+    @app.post("/api/projects/project/upload-text")
+    async def accept(payload: dict):
+        return {"length": len(payload["query"])}
+
+    headers = [(b"content-type", b"application/json")]
+    if declared_length is not None:
+        headers.append((b"content-length", str(declared_length).encode("ascii")))
+    scope = _upload_scope()
+    scope.update(path=path, raw_path=path.encode("ascii"), headers=headers)
+    frames_read = 0
     sent = []
 
     async def receive():
-        return {"type": "http.request", "body": b"large", "more_body": False}
-
-    async def downstream(scope, receive, send):
-        nonlocal downstream_called
-        downstream_called = True
-        message = await receive()
-        assert message["body"] == b"large"
-        await send({"type": "http.response.start", "status": 204, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
+        nonlocal frames_read
+        frame = body_frames[frames_read]
+        frames_read += 1
+        return {
+            "type": "http.request",
+            "body": frame,
+            "more_body": frames_read < len(body_frames),
+        }
 
     async def send(message):
         sent.append(message)
 
     middleware = UploadBodyLimitMiddleware(
-        downstream,
-        max_file_size_bytes=1,
-        multipart_overhead_bytes=1,
-        configured_limit_mb=50,
+        app,
+        max_file_size_bytes=20 * MEBIBYTE,
+        configured_limit_mb=20,
     )
-    scope = _upload_scope(content_length=100)
-    scope["path"] = "/api/query"
     asyncio.run(middleware(scope, receive, send))
+    assert [message["type"] for message in sent] == [
+        "http.response.start", "http.response.body",
+    ]
+    return sent[0]["status"], sent[1]["body"], frames_read
 
-    assert downstream_called is True
-    assert sent[0]["status"] == 204
+
+def test_an_ordinary_json_request_passes():
+    """The largest documents the workspace sends as JSON still fit."""
+    text = b"a" * (6 * MEBIBYTE)
+
+    status, body, _ = _run_json_request([b'{"query":"', text, b'"}'])
+
+    assert status == 200
+    assert body == b'{"length":%d}' % len(text)
+
+
+def test_an_oversized_json_request_is_refused_by_its_declared_length():
+    """The body is parsed before sign-in is checked, so size comes first."""
+    status, body, frames_read = _run_json_request(
+        [b"unread"], declared_length=9 * MEBIBYTE,
+    )
+
+    assert status == 413
+    assert b"8MB" in body
+    assert frames_read == 0
+
+
+def test_an_oversized_json_request_without_a_length_stops_being_read():
+    """A chunked body is dropped at the cap instead of being buffered whole."""
+    frames = [b"a" * MEBIBYTE] * 50
+
+    status, body, frames_read = _run_json_request(frames)
+
+    assert status == 413
+    assert b"8MB" in body
+    assert frames_read == 9
+
+
+def test_pasted_text_keeps_the_larger_upload_allowance():
+    """Pasted text is a source, so the configured file size applies to it."""
+    text = b"a" * (15 * MEBIBYTE)
+
+    status, _, _ = _run_json_request(
+        [b'{"query":"', text, b'"}'], path="/api/projects/project/upload-text",
+    )
+
+    assert status == 200
+
+
+def test_a_streaming_response_is_not_disturbed():
+    """The guard only watches the request, never a response already under way."""
+    app = FastAPI()
+
+    @app.post("/api/query/stream")
+    def stream(payload: dict):
+        return StreamingResponse(iter(["one ", "two"]), media_type="text/plain")
+
+    app.add_middleware(
+        UploadBodyLimitMiddleware, max_file_size_bytes=1, configured_limit_mb=1,
+    )
+    response = TestClient(app).post("/api/query/stream", json={"query": "x"})
+
+    assert response.status_code == 200
+    assert response.text == "one two"
 
 
 def test_app_cors_wraps_preparser_upload_rejection():
