@@ -13,6 +13,7 @@ from app.routers import project_overview
 from app.routers import admin_usage
 from app.api import cache
 from app.utils.logging import setup_logging
+from app.middleware.keep_alive import KeepAliveHintMiddleware
 from app.middleware.upload_body_limit import UploadBodyLimitMiddleware
 
 # Setup logging
@@ -45,6 +46,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Outermost, so refusals and preflight answers carry it as well.
+app.add_middleware(KeepAliveHintMiddleware)
 
 # Include routers
 app.include_router(health.router, tags=["health"])
