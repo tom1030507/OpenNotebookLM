@@ -67,6 +67,12 @@ jobs:
           # OSV audits the local `+cpu` torch build; PyPI's service skips local
           # version identifiers even though they share the upstream source.
           vulnerability-service: osv
+          # Every Pillow release is affected and the fix ships in 13.1.0, which
+          # is not out yet. The crash needs an ImageMath divide or modulo by -1
+          # on an untrusted mode-I image; neither this app nor any installed
+          # dependency calls ImageMath. Drop this when Pillow moves to 13.1.0.
+          ignore-vulns: |
+            CVE-2026-137940
       - run: docker build --tag opennotebook-backend-ci ./backend
         if: env.RUN_SLOW == 'true'
       - uses: actions/cache@v4
