@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     ingestion_worker_concurrency: int = Field(default=1, ge=1, le=16)
     # Compose reads this same .env key; declare it so strict settings validation accepts it.
     watched_folder_host_path: Optional[str] = None
+    # Read by Docker Compose only; accepted here because both share one .env.
+    bind_address: Optional[str] = None
     watched_folder_root: Optional[str] = None
     trash_retention_days: int = Field(default=30, ge=1)
     

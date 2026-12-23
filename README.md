@@ -66,9 +66,9 @@ Choose how you want to answer questions. Edit the existing settings in `.env`.
 | Generate answers with a hosted model | `LLM_MODE=openai` or `LLM_MODE=claude` | Set your [provider key and model ID](#llm-providers). The provider receives prompts and selected excerpts. |
 
 > [!IMPORTANT]
-> The default demo login is public. If others can reach this server, set
-> `SEED_DEMO_USER=false` **before the first start** and [create your own account](#accounts-and-sharing)
-> once the backend is running. This setting leaves existing demo accounts active.
+> The default demo login is public, so the app answers only on the computer it
+> runs on. Before you [open it to other devices](#reaching-it-from-other-devices),
+> set `SEED_DEMO_USER=false` and [create your own account](#accounts-and-sharing).
 
 ### 2. Start the services
 
@@ -254,6 +254,7 @@ conversations remain private to that person.
 ## Configuration
 
 [LLM providers](#llm-providers) · [Accounts and sharing](#accounts-and-sharing) ·
+[Other devices](#reaching-it-from-other-devices) · [Administrators](#administrators) ·
 [Rate limits](#rate-limits) · [Source discovery](#source-discovery-and-watched-folders) ·
 [Storage and upgrades](#storage-and-upgrades) · [Embeddings](#embeddings) ·
 [Redis](#optional-redis-cache)
@@ -364,12 +365,20 @@ docker compose exec backend python -m scripts.create_user \
   --username operator --email operator@example.com
 ```
 
-To allow self-registration, set `ALLOW_PUBLIC_REGISTRATION=true`. To disable the
-demo account on startup, set `SEED_DEMO_USER=false`; this stops automatic seeding
-and advertising, but does not remove an account already in the database.
-Changing `DEMO_PASSWORD` also does not rotate an existing account's password.
-If a demo account was already seeded, disable or remove that account in the
-database as well before exposing the deployment to others.
+To allow self-registration, set `ALLOW_PUBLIC_REGISTRATION=true`.
+
+With `SEED_DEMO_USER=false`, no demo account is created or advertised, and at the
+next start an existing one is closed if its password is still the configured or
+the default one. Its projects are kept. To open it again with a private password,
+or to replace a password somebody lost, run the command below. It also ends the
+account's sessions and revokes its API keys.
+
+```bash
+docker compose exec backend python -m scripts.reset_password --username demo
+```
+
+A closed demo account stays closed if you turn `SEED_DEMO_USER` back on. Changing
+`DEMO_PASSWORD` does not change the password of an account that already exists.
 
 Create personal API keys in **Settings → API Keys** for scripts and automation.
 Copy each key when it is shown; the server stores only its hash. Send it as
@@ -387,9 +396,24 @@ sources and notes to their members, while conversations remain private. Removing
 a member also ends their access to the conversations they started there, because
 answers quote the project's sources.
 
-For a deployment reachable over the network, put HTTPS in front of the app,
-configure the intended frontend origins with `CORS_ORIGINS`, and restrict the
-published ports as appropriate for your host.
+### Reaching it from other devices
+
+Compose publishes ports 3000 and 8000 on `127.0.0.1`, so only the computer running
+the stack can open them. To use the app from other devices:
+
+1. Set `SEED_DEMO_USER=false`, and leave public registration off unless anybody who
+   can reach the server may have an account.
+2. Either run an HTTPS reverse proxy on the same machine, which can keep using
+   `127.0.0.1`, or set `BIND_ADDRESS` in `.env` to one of the machine's addresses.
+   A VPN address such as a Tailscale one limits it to that network; `0.0.0.0`
+   means every network the machine is on.
+3. Apply it with `docker compose up -d`.
+
+Without HTTPS, passwords and tokens cross the network readable, so use plain HTTP
+only inside a VPN. If browsers on another origin call the backend directly, list
+that origin in `CORS_ORIGINS`.
+
+### Administrators
 
 Set `ADMIN_EMAILS` to a comma-separated list of account email addresses to grant
 access to the server usage overview. Create those accounts with
@@ -398,7 +422,7 @@ it does not verify who owns one. If an account with the address already exists,
 check whose it is before listing it; access is granted at the next start. Cost
 totals are estimates controlled by `ESTIMATED_COST_PER_1K_TOKENS_USD`.
 
-#### Rate limits
+### Rate limits
 
 Requests past these limits get `429` with a `Retry-After` header. The numbers are
 fixed in code; `RATE_LIMIT_ENABLED=false` turns all of them off, which is meant
@@ -528,6 +552,7 @@ and disposable: restarting it clears the cache. `CACHE_MAX_ENTRIES` and
 | Symptom | What to check |
 | --- | --- |
 | Compose reports that `JWT_SECRET_KEY` is required | Set a nonempty value in the repository root's `.env`. Compose reads this file even when you have a separate `backend/.env`. |
+| Another device cannot open the workspace | Compose publishes the ports on this computer only. See [Reaching it from other devices](#reaching-it-from-other-devices). |
 | The workspace shows **Offline demo** | Run `docker compose ps` and `docker compose logs --tail=100 backend`. First startup can take several minutes while models download. Once the backend is healthy, sign in again. |
 | Chat quotes passages and the API shows `model_used: "fallback"` | This is expected with `LLM_MODE=none`. For generated answers, overviews, and suggested questions, check the [provider settings](#llm-providers) and backend logs. |
 | The backend cannot connect to Ollama | For the bundled service, use `http://ollama:11434/v1` and start the `with-ollama` profile. Inside the backend container, `localhost` points to the backend itself. |

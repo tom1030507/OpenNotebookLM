@@ -1,11 +1,12 @@
 """Startup demo-account seeding tests."""
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.models import Base, User
 from app.services.auth import AuthService
-from app.services.bootstrap import ensure_demo_account
+from app.services.bootstrap import ensure_demo_account, retire_demo_account
 
 
 def database_factory():
@@ -165,3 +166,60 @@ def test_a_demo_address_held_in_another_case_does_not_stop_startup():
 
         assert account is None
         assert db.query(User).count() == 1
+
+
+DEMO = {"username": "demo", "email": "demo@example.com"}
+
+
+@pytest.mark.parametrize("stored_password", ["demo1234", "set-in-the-environment"])
+def test_opting_out_closes_an_account_that_still_has_a_published_password(stored_password):
+    """The password was on the sign-in page, so whoever read it could return."""
+    sessions = database_factory()
+    service = AuthService(secret_key="bootstrap-test")
+    with sessions() as db:
+        user = service.register_user(db, password=stored_password, **DEMO)
+        session_token = service.create_access_token(user.username, user.token_version)
+        # Changing DEMO_PASSWORD later does not rotate the stored password, so
+        # the value the project ships with is recognised as well.
+        assert retire_demo_account(db, service, password="set-in-the-environment", **DEMO)
+
+        assert service.authenticate_user(db, "demo", stored_password) is None
+        assert service.get_user_from_token(db, session_token) is None
+        assert db.query(User).count() == 1
+
+
+def test_opting_out_leaves_an_account_with_a_private_password_alone():
+    """Somebody made it theirs, and nobody can read that password anywhere."""
+    sessions = database_factory()
+    service = AuthService(secret_key="bootstrap-test")
+    with sessions() as db:
+        service.register_user(db, password="chosen-by-a-human", **DEMO)
+
+        assert not retire_demo_account(db, service, password="demo1234", **DEMO)
+
+        assert service.authenticate_user(db, "demo", "chosen-by-a-human") is not None
+
+
+def test_opting_out_of_a_demo_account_that_never_existed_does_nothing():
+    """Most deployments that opt out never had one."""
+    sessions = database_factory()
+    service = AuthService(secret_key="bootstrap-test")
+    with sessions() as db:
+        assert not retire_demo_account(db, service, password="demo1234", **DEMO)
+        assert db.query(User).count() == 0
+
+
+def test_a_closed_demo_account_is_neither_reopened_nor_advertised():
+    """SEED_DEMO_USER defaults to true, so losing the setting must not reopen it."""
+    sessions = database_factory()
+    service = AuthService(secret_key="bootstrap-test")
+    with sessions() as db:
+        service.register_user(db, password="demo1234", **DEMO)
+        retire_demo_account(db, service, password="demo1234", **DEMO)
+
+        advertisement = ensure_demo_account(
+            db, service, enabled=True, password="demo1234", **DEMO,
+        )
+
+        assert advertisement is None
+        assert not db.query(User).one().is_active

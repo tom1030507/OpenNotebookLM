@@ -56,6 +56,7 @@ def compose_config(
         "JWT_SECRET_KEY",
         "DEBUG",
         "CORS_ORIGINS",
+        "BIND_ADDRESS",
         "BACKEND_INTERNAL_URL",
         "EMB_MODEL_NAME",
         "EMB_DIMENSION",
@@ -232,6 +233,27 @@ def missing_secret_result(compose_file: Path) -> subprocess.CompletedProcess[str
 
 class ComposeContractTests(unittest.TestCase):
     """Exercise normalized production configuration rather than source text."""
+
+    def test_ports_are_published_to_this_machine_unless_asked_otherwise(self) -> None:
+        """The default install signs anybody in with a published demo password."""
+        for compose_file in COMPOSE_FILES:
+            for overrides, expected in (
+                ({}, "127.0.0.1"),
+                ({"BIND_ADDRESS": "0.0.0.0"}, "0.0.0.0"),
+            ):
+                with self.subTest(compose_file=compose_file.name, overrides=overrides):
+                    services = compose_config(
+                        compose_file, environment_overrides=overrides,
+                    )["services"]
+                    published = {
+                        name: [port.get("host_ip") for port in service["ports"]]
+                        for name, service in services.items()
+                        if service.get("ports")
+                    }
+                    self.assertEqual(
+                        published,
+                        {"backend": [expected], "frontend": [expected]},
+                    )
 
     def test_every_entry_point_rejects_a_blank_jwt(self) -> None:
         """No advertised Compose path may render without a signing key."""

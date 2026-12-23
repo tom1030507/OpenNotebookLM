@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db.database import SessionLocal, init_db
 from app.services.auth import get_auth_service
 from app.services.admin_usage import sync_admin_users
-from app.services.bootstrap import ensure_demo_account
+from app.services.bootstrap import ensure_demo_account, retire_demo_account
 from app.services.audio_overview_jobs import AudioOverviewWorker
 from app.services.ingestion_jobs import IngestionJobWorker
 from app.services.watched_folders import WatchedFolderWorker
@@ -123,6 +123,19 @@ async def lifespan(app: FastAPI):
             email=settings.demo_email,
             password=settings.demo_password,
         )
+        if not settings.seed_demo_user and retire_demo_account(
+            db,
+            get_auth_service(),
+            username=settings.demo_username,
+            email=settings.demo_email,
+            password=settings.demo_password,
+        ):
+            logger.warning(
+                "Closed the demo account, because SEED_DEMO_USER is false and its "
+                "password had been published. Its data is kept; run "
+                "scripts.reset_password to open it with a private password.",
+                username=settings.demo_username,
+            )
         sync_admin_users(db, settings.admin_emails_list)
     if demo_account is not None:
         # Warning, not info: this deployment publishes working credentials on
