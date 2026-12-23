@@ -424,6 +424,33 @@ def test_one_address_still_has_a_ceiling_across_usernames():
     assert responses[-1].status_code == 429
 
 
+def test_a_blocked_address_cannot_use_up_the_limiter_for_everyone():
+    """Every scope shares one bounded limiter, so refusals must cost nothing."""
+    limiter = SlidingWindowRateLimiter(max_keys=150)
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        responses = [get_token(f"made-up-{index}") for index in range(200)]
+    finally:
+        app.dependency_overrides[get_rate_limiter] = lambda: disabled_rate_limiter
+
+    assert [response.status_code for response in responses[:100]] == [401] * 100
+    assert {response.status_code for response in responses[100:]} == {429}
+    assert limiter.check("query:somebody-else", 1, 60).allowed
+
+
+def test_an_endless_username_is_not_kept_by_the_limiter():
+    """A key outlives its request by a minute, so its size has to be bounded."""
+    limiter = SlidingWindowRateLimiter()
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
+    try:
+        response = get_token("x" * 100_000)
+    finally:
+        app.dependency_overrides[get_rate_limiter] = lambda: disabled_rate_limiter
+
+    assert response.status_code == 401
+    assert max(len(key) for key in limiter._buckets) < 400
+
+
 def test_reading_the_demo_hint_does_not_spend_sign_in_attempts():
     """The login page reads the hint on every load; that used to cost an
     attempt from the same allowance as the password check (#232)."""

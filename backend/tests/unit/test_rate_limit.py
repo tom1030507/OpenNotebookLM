@@ -92,6 +92,32 @@ def test_expired_buckets_are_removed_and_state_stays_bounded():
     assert limiter.key_count == 1
 
 
+def test_a_refused_group_of_limits_spends_and_stores_nothing():
+    """A request stopped by one of its limits must not use up the others."""
+    limiter = SlidingWindowRateLimiter(clock=FakeClock())
+    address = ("login:203.0.113.8", 2, 60)
+    assert limiter.check_all([("login:203.0.113.8:ada", 1, 60), address]).allowed
+
+    assert not limiter.check_all([("login:203.0.113.8:ada", 1, 60), address]).allowed
+    assert limiter.check_all([("login:203.0.113.8:bob", 1, 60), address]).allowed
+    refusal = limiter.check_all([("login:203.0.113.8:eve", 1, 60), address])
+
+    assert refusal.allowed is False
+    assert refusal.retry_after == 60
+    assert limiter.key_count == 3
+
+
+def test_a_group_of_limits_needs_room_for_all_of_its_keys():
+    """The hard bound on retained keys holds when several arrive at once."""
+    limiter = SlidingWindowRateLimiter(max_keys=2, clock=FakeClock())
+    assert limiter.check("query:user", 1, 60).allowed
+
+    refusal = limiter.check_all([("login:a:ada", 1, 60), ("login:a", 1, 60)])
+
+    assert refusal.allowed is False
+    assert limiter.key_count == 1
+
+
 def test_third_concurrent_operation_is_refused_per_account():
     """Two active operations are allowed and the third acquires no lease."""
     limiter = ConcurrencyLimiter(max_concurrent=2)

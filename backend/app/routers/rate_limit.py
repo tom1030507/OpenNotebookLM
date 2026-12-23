@@ -7,6 +7,7 @@ from app.config import Settings, get_settings
 from app.services.rate_limit import (
     ConcurrencyLimitError,
     ConcurrencyLimiter,
+    RateLimitDecision,
     SlidingWindowRateLimiter,
 )
 
@@ -75,7 +76,21 @@ def enforce_rate_limit(
     Raises:
         HTTPException: With status 429 and Retry-After when refused.
     """
-    decision = limiter.check(key, limit, window_seconds)
+    _require_allowed(limiter.check(key, limit, window_seconds))
+
+
+def _require_allowed(decision: RateLimitDecision) -> None:
+    """Raise the standard HTTP 429 refusal unless the limiter allowed it.
+
+    Args:
+        decision: Outcome of a limiter check.
+
+    Returns:
+        None when the request is allowed.
+
+    Raises:
+        HTTPException: With status 429 and Retry-After when refused.
+    """
     if not decision.allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -187,9 +202,14 @@ def limit_login(
     """
     if settings.rate_limit_enabled:
         client_ip = get_client_ip(request, settings.trust_proxy_headers)
-        username = form_data.username.strip().lower()
-        enforce_rate_limit(limiter, "login:%s:%s" % (client_ip, username), 10, 60)
-        enforce_rate_limit(limiter, "login:%s" % client_ip, 100, 60)
+        # The key is kept for a minute; no account name or email is longer.
+        username = form_data.username.strip().lower()[:255]
+        # Together, so an address past its ceiling cannot keep adding a new key
+        # per made-up username to the limiter every other route also uses.
+        _require_allowed(limiter.check_all([
+            ("login:%s:%s" % (client_ip, username), 10, 60),
+            ("login:%s" % client_ip, 100, 60),
+        ]))
 
 
 def limit_demo_account_lookup(

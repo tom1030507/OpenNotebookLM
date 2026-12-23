@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import math
 import threading
 import time
-from typing import Callable, Deque, Dict, Protocol
+from typing import Callable, Deque, Dict, Protocol, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -68,37 +68,67 @@ class SlidingWindowRateLimiter:
             ValueError: If the key is empty or either numeric bound is not
                 positive.
         """
-        if not key:
-            raise ValueError("key must not be empty")
-        if limit < 1 or window_seconds <= 0:
-            raise ValueError("rate limit and window must be positive")
+        return self.check_all([(key, limit, window_seconds)])
+
+    def check_all(
+        self,
+        rules: Sequence[Tuple[str, int, float]],
+    ) -> RateLimitDecision:
+        """Consume one allowance from every rule, or from none of them.
+
+        A request refused by one rule must leave no trace in the others.
+        Otherwise a caller who is already over one limit keeps filling the
+        bounded key map with fresh keys until it refuses everybody.
+
+        Args:
+            rules: Distinct scope-qualified keys, each with the requests it
+                allows and its sliding-window length in seconds.
+
+        Returns:
+            Whether the request is allowed and whole seconds until retry.
+
+        Raises:
+            ValueError: If a key is empty or a numeric bound is not positive.
+        """
+        for key, limit, window_seconds in rules:
+            if not key:
+                raise ValueError("key must not be empty")
+            if limit < 1 or window_seconds <= 0:
+                raise ValueError("rate limit and window must be positive")
         if not self.enabled:
             return RateLimitDecision(allowed=True)
 
         now = self.clock()
         with self._lock:
             self._remove_expired(now)
-            bucket = self._buckets.get(key)
-            if bucket is None:
-                if len(self._buckets) >= self.max_keys:
-                    return RateLimitDecision(
-                        allowed=False,
-                        retry_after=self._capacity_retry_after(now),
-                    )
-                bucket = _WindowBucket(deque(), window_seconds)
-                self._buckets[key] = bucket
-            else:
+            retry_after = 0
+            missing = 0
+            for key, limit, window_seconds in rules:
+                bucket = self._buckets.get(key)
+                if bucket is None:
+                    missing += 1
+                    continue
                 bucket.window_seconds = window_seconds
                 self._trim(bucket, now)
-
-            if len(bucket.events) >= limit:
-                retry_after = max(
-                    1,
-                    math.ceil(bucket.events[0] + window_seconds - now),
-                )
+                if len(bucket.events) >= limit:
+                    retry_after = max(
+                        retry_after,
+                        1,
+                        math.ceil(bucket.events[0] + window_seconds - now),
+                    )
+            if retry_after:
                 return RateLimitDecision(False, retry_after)
+            if missing and len(self._buckets) + missing > self.max_keys:
+                return RateLimitDecision(
+                    allowed=False,
+                    retry_after=self._capacity_retry_after(now),
+                )
 
-            bucket.events.append(now)
+            for key, _limit, window_seconds in rules:
+                bucket = self._buckets.setdefault(
+                    key, _WindowBucket(deque(), window_seconds)
+                )
+                bucket.events.append(now)
             return RateLimitDecision(True)
 
     def _trim(self, bucket: _WindowBucket, now: float) -> None:
