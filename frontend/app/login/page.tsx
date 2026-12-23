@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   LogIn, 
@@ -51,6 +51,22 @@ export default function LoginPage() {
     password: '',
     confirmPassword: ''
   });
+
+  // Until React takes over, submitting would be the browser's own GET, which puts
+  // the password in the address, the history and every log on the way. The button
+  // stays disabled until then, and so does Enter. The fields can be typed in or
+  // autofilled meanwhile, so take over what they already hold.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => {
+    const typed = new FormData(formRef.current ?? undefined);
+    setFormData((current) => ({
+      ...current,
+      username: String(typed.get('username') ?? ''),
+      password: String(typed.get('password') ?? ''),
+    }));
+    setInteractive(true);
+  }, []);
 
   // Both real and offline sessions need the cookie for workspace navigation;
   // the API transport keeps the offline marker entirely inside the frontend.
@@ -212,7 +228,7 @@ export default function LoginPage() {
               </button>
             </div>
           )}
-          <form onSubmit={handleSubmit} aria-labelledby="auth-heading" className="space-y-5">
+          <form ref={formRef} onSubmit={handleSubmit} aria-labelledby="auth-heading" className="space-y-5">
             {/* Username */}
             <div>
               <label
@@ -355,7 +371,7 @@ export default function LoginPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !interactive}
               className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-50 transition-base"
             >
               {loading ? (
@@ -387,6 +403,8 @@ export default function LoginPage() {
             <p className="text-sm text-[var(--muted-foreground)]">
               {isLogin ? "Don't have an account?" : 'Already have an account?'}
               <button
+                type="button"
+                disabled={!interactive}
                 onClick={() => {
                   setIsLogin(!isLogin);
                   setError('');
