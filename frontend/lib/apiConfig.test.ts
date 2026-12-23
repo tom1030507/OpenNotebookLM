@@ -36,6 +36,6 @@ describe('browser API routing', () => {
 
     const { default: nextConfig } = await import('../next.config');
 
-    expect(nextConfig.experimental?.middlewareClientMaxBodySize).toBe('14mb');
+    expect(nextConfig.experimental?.proxyClientMaxBodySize).toBe('14mb');
   });
 });

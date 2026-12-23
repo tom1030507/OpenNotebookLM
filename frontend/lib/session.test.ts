@@ -120,7 +120,7 @@ afterEach(() => {
 
 
 describe('browser session', () => {
-  it('mirrors the token into a cookie so middleware can see it', () => {
+  it('mirrors the token into a cookie so the proxy can see it', () => {
     storeSession('a-signed-token', { username: 'ada', email: 'ada@example.com' });
 
     expect(cookieValue(AUTH_TOKEN_COOKIE)).toBe('a-signed-token');

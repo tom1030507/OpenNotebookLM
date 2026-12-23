@@ -607,7 +607,7 @@ deploy/            Compatibility Compose entry point
 
 ### Run locally
 
-Use Python 3.11 and Node.js 20+; the browser test package requires Node.js 22+.
+Use Python 3.11 and Node.js 24, the version the frontend image and CI run on.
 The backend needs the ML dependencies in its requirements file and system tools
 including `ffmpeg` and `espeak-ng` for the relevant audio features. Docker provides
 these dependencies for you.

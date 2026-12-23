@@ -14,7 +14,7 @@ const isApiRoute = (pathname: string) => (
   pathname === '/api' || pathname.startsWith('/api/')
 );
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // API authentication belongs to FastAPI. Redirecting here turns backend
@@ -33,8 +33,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // The workspace keeps its token in localStorage, which middleware cannot
-  // read, so sign-in mirrors it into this cookie and sign-out expires it
+  // The workspace keeps its token in localStorage, which the server
+  // cannot read, so sign-in mirrors it into this cookie and sign-out expires it
   // (see lib/session.ts).
   if (!request.cookies.get(AUTH_TOKEN_COOKIE)) {
     return NextResponse.redirect(new URL('/login', request.url));
@@ -43,7 +43,7 @@ export function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-// Configure which routes to run middleware on
+// Configure which routes the proxy runs on
 export const config = {
   matcher: [
     /*
