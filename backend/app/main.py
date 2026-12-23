@@ -31,11 +31,12 @@ app = FastAPI(
 
 # Starlette makes the most recently added middleware outermost. The body-size
 # guard must remain ahead of routing/form parsing, while CORS must wrap its
-# direct 413 so browser clients are allowed to read the stable error response.
+# direct refusals so browser clients are allowed to read the stable error response.
 app.add_middleware(
     UploadBodyLimitMiddleware,
     max_file_size_bytes=settings.max_file_size_bytes,
     configured_limit_mb=settings.max_file_size_mb,
+    is_signed_in=auth.is_signed_in,
 )
 app.add_middleware(
     CORSMiddleware,

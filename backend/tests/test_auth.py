@@ -780,6 +780,22 @@ def test_password_change_can_revoke_every_api_key_of_the_account():
     assert me(other.json()["api_key"]).status_code == 200
 
 
+def test_a_header_is_checked_the_way_the_routes_check_it(monkeypatch):
+    """The body guard decides on the header alone, before any route runs."""
+    monkeypatch.setattr(auth, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(auth, "get_auth_service", lambda: test_auth_service)
+    token, key = create_api_key("zane")
+
+    assert auth.is_signed_in(f"Bearer {token}")
+    assert auth.is_signed_in(f"bearer {key.json()['api_key']}")
+    for header in (None, "", "Bearer", "Bearer made-up", f"Basic {token}", token):
+        assert not auth.is_signed_in(header), header
+
+    change_password(token, "correct-horse", "battery-staple")
+
+    assert not auth.is_signed_in(f"Bearer {token}")
+
+
 def test_a_token_from_before_the_upgrade_lasts_until_the_password_changes():
     """Upgrading signs nobody out, yet such a token is revoked like any other."""
     register("wren")

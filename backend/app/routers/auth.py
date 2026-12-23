@@ -1,10 +1,13 @@
 """Authentication router: register, sign in and identify the caller."""
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.orm import Session
 import structlog
 
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.config import Settings, get_settings
 from app.db.models import User
 from app.schemas import (
@@ -79,6 +82,47 @@ def require_public_registration(
         )
 
 
+def _account_for_token(
+    db: Session,
+    token: Optional[str],
+    auth_service: AuthService,
+) -> Optional[User]:
+    """Resolve a bearer token, whether an access token or a personal API key.
+
+    Args:
+        db: Database session.
+        token: Presented bearer token, if any.
+        auth_service: Token validation service.
+
+    Returns:
+        The active account it belongs to, or None.
+    """
+    if not token:
+        return None
+    return (
+        auth_service.get_user_from_token(db, token)
+        or get_user_from_api_key(db, token)
+    )
+
+
+def is_signed_in(authorization: Optional[str]) -> bool:
+    """Tell whether an Authorization header belongs to an active account.
+
+    For the body guard, which decides before FastAPI resolves any dependency.
+
+    Args:
+        authorization: The header's value, or None when it is absent.
+
+    Returns:
+        True when a protected route would accept the credentials.
+    """
+    scheme, token = get_authorization_scheme_param(authorization)
+    if scheme.lower() != "bearer":
+        return False
+    with SessionLocal() as db:
+        return _account_for_token(db, token, get_auth_service()) is not None
+
+
 async def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
@@ -94,9 +138,7 @@ async def get_current_user(
     Returns:
         Active account identified by the token.
     """
-    user = token and auth_service.get_user_from_token(db, token)
-    if not user and token:
-        user = get_user_from_api_key(db, token)
+    user = _account_for_token(db, token, auth_service)
     if not user:
         raise _credentials_error()
     return user

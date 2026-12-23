@@ -517,6 +517,7 @@ def test_asgi_cap_rejects_actual_upload_before_auth_and_form_route(monkeypatch):
         max_file_size_bytes=8,
         multipart_overhead_bytes=64,
         configured_limit_mb=50,
+        is_signed_in=lambda authorization: True,
     )
     app.include_router(ingest.router, prefix="/api")
 
@@ -807,6 +808,7 @@ def test_asgi_cap_rejects_oversized_pasted_text_before_the_route():
         max_file_size_bytes=8,
         multipart_overhead_bytes=64,
         configured_limit_mb=50,
+        is_signed_in=lambda authorization: True,
     )
     app.include_router(ingest.router, prefix="/api")
 
