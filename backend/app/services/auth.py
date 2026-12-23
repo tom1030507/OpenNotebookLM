@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.db.models import User
+from app.db.models import APIKey, User
 
 logger = structlog.get_logger()
 
@@ -153,13 +153,20 @@ class AuthService:
         db.refresh(user)
         return user
 
-    def change_password(self, db: Session, user: User, new_password: str) -> None:
+    def change_password(
+        self,
+        db: Session,
+        user: User,
+        new_password: str,
+        revoke_api_keys: bool = False,
+    ) -> None:
         """Store a new password and end every session opened with the old one.
 
         Args:
             db: Database session the account was loaded in.
             user: Account whose current password was already verified.
             new_password: Replacement password.
+            revoke_api_keys: Whether to delete the account's API keys as well.
 
         Returns:
             None.
@@ -168,6 +175,10 @@ class AuthService:
         # Counted by the database: two changes at once must not both write the
         # same version and leave one of their tokens valid.
         user.token_version = User.token_version + 1
+        if revoke_api_keys:
+            # In the same transaction: a password that changed while the keys
+            # survived is exactly what the caller asked to rule out.
+            db.query(APIKey).filter(APIKey.user_id == user.id).delete()
         db.commit()
         db.refresh(user)
 

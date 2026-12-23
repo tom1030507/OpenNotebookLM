@@ -376,8 +376,9 @@ Copy each key when it is shown; the server stores only its hash. Send it as
 `Authorization: Bearer onlm_your_key`. Keys inherit the account's data access and
 rate limits; creating or revoking keys requires a login session.
 
-Changing a password signs the account out everywhere else. API keys are separate
-and keep working until you revoke them.
+Changing a password signs the account out everywhere else. API keys keep working,
+so your scripts do too, unless you tick **Also revoke all my API keys**. Tick it if
+somebody else may have had access to the account.
 
 Use the share button beside the project title to add existing users as viewers
 or editors. Access is checked by the backend on every protected operation;

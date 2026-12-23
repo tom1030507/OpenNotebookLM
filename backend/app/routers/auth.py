@@ -242,11 +242,11 @@ def change_password(
     """Replace the caller's password after checking the current one (#248).
 
     Every access token issued before the change stops working, this caller's
-    included, so the response carries a new one. Personal API keys are listed
-    and revoked separately and stay valid.
+    included, so the response carries a new one. Personal API keys stay valid
+    unless the request asks for them to be revoked, because scripts use them.
 
     Args:
-        change: Current and new password.
+        change: Current and new password, and whether to revoke the API keys.
         db: Database session the caller's account was loaded in.
         current_user: Signed-in account.
         auth_service: Password hashing service.
@@ -276,8 +276,14 @@ def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The current password is incorrect.",
         )
-    auth_service.change_password(db, current_user, change.new_password)
-    logger.info("Password changed", user_id=current_user.id)
+    auth_service.change_password(
+        db, current_user, change.new_password, revoke_api_keys=change.revoke_api_keys,
+    )
+    logger.info(
+        "Password changed",
+        user_id=current_user.id,
+        api_keys_revoked=change.revoke_api_keys,
+    )
     return _token_response(auth_service, current_user)
 
 

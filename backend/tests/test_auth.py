@@ -755,6 +755,31 @@ def test_password_change_keeps_personal_api_keys():
     assert me(key.json()["api_key"]).status_code == 200
 
 
+def test_password_change_can_revoke_every_api_key_of_the_account():
+    """After a break-in the keys are suspect too, whoever created them."""
+    token, key = create_api_key("xena")
+    _, other = create_api_key("yuri")
+
+    def change(current_password):
+        return client.post(
+            "/api/auth/password",
+            json={
+                "current_password": current_password,
+                "new_password": "battery-staple",
+                "revoke_api_keys": True,
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    # A refused change must not revoke anything either.
+    assert change("not-my-password").status_code == 400
+    assert me(key.json()["api_key"]).status_code == 200
+
+    assert change("correct-horse").status_code == 200
+    assert me(key.json()["api_key"]).status_code == 401
+    assert me(other.json()["api_key"]).status_code == 200
+
+
 def test_a_token_from_before_the_upgrade_lasts_until_the_password_changes():
     """Upgrading signs nobody out, yet such a token is revoked like any other."""
     register("wren")

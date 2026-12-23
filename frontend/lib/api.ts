@@ -1099,11 +1099,19 @@ const api = {
    * The server ends every session of the account, this one included, and
    * answers with the token this browser continues with.
    */
-  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  async changePassword(
+    currentPassword: string,
+    newPassword: string,
+    revokeApiKeys = false,
+  ): Promise<void> {
     const snapshot = snapshotSessionCredential(authorization());
     const { access_token: accessToken } = await requestJson<AccessToken>('/auth/password', {
       method: 'POST',
-      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+        revoke_api_keys: revokeApiKeys,
+      }),
     });
     renewAccessToken(snapshot, accessToken);
   },
