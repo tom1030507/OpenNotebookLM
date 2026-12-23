@@ -186,6 +186,32 @@ export const isCurrentSessionCredential = (
   return currentToken !== null && snapshot.authorization === `Bearer ${currentToken}`;
 };
 
+/**
+ * Carry on the same session with the token that replaces a revoked one.
+ *
+ * `snapshot` is the credential the renewal was asked for with. If the reader
+ * signed out or switched account meanwhile, the new token is dropped rather
+ * than bringing the old session back.
+ */
+export const renewAccessToken = (
+  snapshot: SessionCredentialSnapshot,
+  accessToken: string,
+): void => {
+  if (!isCurrentSessionCredential(snapshot)) {
+    return;
+  }
+
+  try {
+    for (const key of TOKEN_KEYS) {
+      window.localStorage.setItem(key, accessToken);
+    }
+  } catch {
+    // The cookie below still carries the session for this browsing context.
+  }
+
+  writeCookie(accessToken, SESSION_MAX_AGE_SECONDS);
+};
+
 /** Forget the signed-in session. */
 export const clearSession = (): void => {
   sessionGeneration += 1;

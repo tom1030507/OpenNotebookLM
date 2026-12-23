@@ -1,6 +1,7 @@
 import {
   readAccessToken,
   OFFLINE_DEMO_TOKEN,
+  renewAccessToken,
   snapshotSessionCredential,
   type SessionCredentialSnapshot,
 } from './session';
@@ -1092,12 +1093,19 @@ const api = {
     });
   },
 
-  /** Replace the signed-in account's password; the current one is checked first. */
-  changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    return requestJson<void>('/auth/password', {
+  /**
+   * Replace the signed-in account's password; the current one is checked first.
+   *
+   * The server ends every session of the account, this one included, and
+   * answers with the token this browser continues with.
+   */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const snapshot = snapshotSessionCredential(authorization());
+    const { access_token: accessToken } = await requestJson<AccessToken>('/auth/password', {
       method: 'POST',
       body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
     });
+    renewAccessToken(snapshot, accessToken);
   },
 
   createPersonalApiKey(name: string): Promise<PersonalAPIKeyCreated> {

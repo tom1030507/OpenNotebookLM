@@ -108,6 +108,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # index are what queries need.
 ADDED_COLUMNS = (
     ("users", "is_admin", "BOOLEAN NOT NULL DEFAULT FALSE", None),
+    ("users", "token_version", "INTEGER NOT NULL DEFAULT 0", None),
     ("audio_overviews", "user_id", "VARCHAR", None),
     ("audio_overviews", "token_count", "INTEGER NOT NULL DEFAULT 0", None),
     ("projects", "user_id", "VARCHAR", "idx_projects_user_id"),

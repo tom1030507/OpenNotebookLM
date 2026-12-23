@@ -115,6 +115,9 @@ class User(Base):
         server_default=text("false"),
         nullable=False,
     )
+    # Written into every access token and raised by a password change, which is
+    # what makes a signed token revocable before it expires.
+    token_version = Column(Integer, default=0, server_default=text("0"), nullable=False)
     created_at = Column(UTCDateTime, default=func.now())
     last_login_at = Column(UTCDateTime)
 

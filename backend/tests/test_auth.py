@@ -1,6 +1,8 @@
 """Tests for the authentication API."""
 import hashlib
+from datetime import datetime, timedelta, timezone
 
+import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -603,9 +605,73 @@ def test_password_change_replaces_the_old_password():
 
     response = change_password(token, "correct-horse", "battery-staple")
 
-    assert response.status_code == 204
+    assert response.status_code == 200
     assert get_token("pat", "correct-horse").status_code == 401
     assert get_token("pat", "battery-staple").status_code == 200
+
+
+def me(token):
+    """Ask who a bearer credential belongs to."""
+    return client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+
+def test_password_change_signs_out_every_earlier_session():
+    """A password is often changed because somebody else got in."""
+    register("robin")
+    elsewhere = get_token("robin").json()["access_token"]
+    here = get_token("robin").json()["access_token"]
+
+    response = change_password(here, "correct-horse", "battery-staple")
+
+    assert me(elsewhere).status_code == 401
+    assert me(here).status_code == 401
+    renewed = response.json()
+    assert renewed["token_type"] == "bearer"
+    assert me(renewed["access_token"]).json()["username"] == "robin"
+    assert me(get_token("robin", "battery-staple").json()["access_token"]).status_code == 200
+
+
+def test_password_change_leaves_other_accounts_signed_in():
+    """Only the account whose password changed loses its sessions."""
+    register("sasha")
+    register("toni")
+    other = get_token("toni").json()["access_token"]
+
+    change_password(get_token("sasha").json()["access_token"], "correct-horse", "battery-staple")
+
+    assert me(other).status_code == 200
+
+
+def test_a_refused_password_change_keeps_sessions():
+    """A wrong current password must not work as a remote sign-out."""
+    register("uma")
+    token = get_token("uma").json()["access_token"]
+
+    assert change_password(token, "not-my-password", "battery-staple").status_code == 400
+    assert me(token).status_code == 200
+
+
+def test_password_change_keeps_personal_api_keys():
+    """Keys are listed and revoked one by one, so automation keeps running."""
+    token, key = create_api_key("vera")
+
+    assert change_password(token, "correct-horse", "battery-staple").status_code == 200
+    assert me(key.json()["api_key"]).status_code == 200
+
+
+def test_a_token_from_before_the_upgrade_lasts_until_the_password_changes():
+    """Upgrading signs nobody out, yet such a token is revoked like any other."""
+    register("wren")
+    old_token = jwt.encode(
+        {"sub": "wren", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        "test-secret-key",
+        algorithm="HS256",
+    )
+    assert me(old_token).status_code == 200
+
+    change_password(old_token, "correct-horse", "battery-staple")
+
+    assert me(old_token).status_code == 401
 
 
 def test_password_change_requires_the_current_password():

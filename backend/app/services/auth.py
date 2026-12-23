@@ -114,13 +114,40 @@ class AuthService:
         db.refresh(user)
         return user
 
-    def create_access_token(self, username: str) -> str:
-        """Mint a signed token that identifies the given account."""
+    def change_password(self, db: Session, user: User, new_password: str) -> None:
+        """Store a new password and end every session opened with the old one.
+
+        Args:
+            db: Database session the account was loaded in.
+            user: Account whose current password was already verified.
+            new_password: Replacement password.
+
+        Returns:
+            None.
+        """
+        user.hashed_password = self.hash_password(new_password)
+        # Counted by the database: two changes at once must not both write the
+        # same version and leave one of their tokens valid.
+        user.token_version = User.token_version + 1
+        db.commit()
+        db.refresh(user)
+
+    def create_access_token(self, username: str, token_version: int = 0) -> str:
+        """Mint a signed token that identifies the given account.
+
+        Args:
+            username: Account the token signs in.
+            token_version: The account's current version; the token stops
+                working once the account moves past it.
+
+        Returns:
+            The encoded token.
+        """
         expires_at = datetime.now(timezone.utc) + timedelta(
             minutes=self.access_token_expire_minutes
         )
         return jwt.encode(
-            {"sub": username, "exp": expires_at},
+            {"sub": username, "ver": token_version, "exp": expires_at},
             self.secret_key,
             algorithm=self.algorithm,
         )
@@ -138,6 +165,11 @@ class AuthService:
 
         user = db.query(User).filter(User.username == username).first()
         if not user or not user.is_active:
+            return None
+
+        # Tokens issued before versions existed carry none; they belong to
+        # version 0, so an upgrade signs nobody out.
+        if payload.get("ver", 0) != user.token_version:
             return None
 
         return user
