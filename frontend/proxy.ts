@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { contentSecurityPolicy } from './lib/contentSecurityPolicy';
 import { AUTH_TOKEN_COOKIE } from './lib/session';
 
 // Public routes that don't require authentication
@@ -13,6 +14,25 @@ const isPublicRoute = (pathname: string) => publicRoutes.some(
 const isApiRoute = (pathname: string) => (
   pathname === '/api' || pathname.startsWith('/api/')
 );
+
+/**
+ * Let the page render, with a policy that names the scripts of this response.
+ *
+ * The renderer gets the policy too, because Next.js reads the nonce for its own
+ * scripts from it. The layout reads it from `x-nonce`.
+ */
+const renderPage = (request: NextRequest): NextResponse => {
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
+
+  const headers = new Headers(request.headers);
+  headers.set('x-nonce', nonce);
+  headers.set('Content-Security-Policy', policy);
+
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
+};
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -30,7 +50,7 @@ export function proxy(request: NextRequest) {
     if (request.cookies.get(AUTH_TOKEN_COOKIE)) {
       return NextResponse.redirect(new URL('/', request.url));
     }
-    return NextResponse.next();
+    return renderPage(request);
   }
 
   // The workspace keeps its token in localStorage, which the server
@@ -40,7 +60,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
-  return NextResponse.next();
+  return renderPage(request);
 }
 
 // Configure which routes the proxy runs on

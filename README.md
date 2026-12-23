@@ -699,6 +699,9 @@ evaluation artifacts under the gitignored `output/` directory.
 - **Provider delays affect generation.** Rate-limit retries can outlast the
   frontend proxy's waiting period. Check backend logs if an output fails after
   a long wait.
+- **Pictures hosted on other sites are not shown.** The browser is told to load
+  images only from the workspace itself, so an answer or note cannot send your
+  data out through an image address.
 - **sqlite-vec uses exact vector search.** Persistent indexes reduce application
   overhead, but this is not an ANN index for arbitrarily large collections.
 - **Some controls are still marked “coming soon.”** Those controls are disabled;
