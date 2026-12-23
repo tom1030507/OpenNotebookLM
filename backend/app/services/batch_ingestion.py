@@ -19,9 +19,9 @@ from app.services.rate_limit import (
 from app.services.youtube_playlist import (
     expand_youtube_playlist,
     is_youtube_playlist_url,
-    is_youtube_url,
 )
 from app.utils.network import UnsafeURLError, validate_public_http_url
+from app.utils.youtube import is_youtube_url
 
 logger = structlog.get_logger()
 MAX_BATCH_INGESTION_SOURCES = 50

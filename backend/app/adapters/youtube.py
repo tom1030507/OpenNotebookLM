@@ -1,8 +1,9 @@
 """YouTube transcript extraction adapter."""
 import re
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse, parse_qs
 import structlog
+
+from app.utils.youtube import youtube_video_id
 
 
 class CaptionsUnavailableError(Exception):
@@ -63,12 +64,17 @@ class YouTubeAdapter:
             if self.audio_transcriber is None:
                 raise
 
+            video_id = self._extract_video_id(url)
             logger.info(
                 "YouTube captions unavailable; using local audio transcription",
-                video_id=self._extract_video_id(url),
+                video_id=video_id,
                 error_type=type(exc).__name__,
             )
-            return self.audio_transcriber.transcribe(url)
+            # Rebuilt from the id: the downloader follows whatever address it
+            # is given, so nothing else the caller typed may reach it.
+            return self.audio_transcriber.transcribe(
+                f"https://www.youtube.com/watch?v={video_id}"
+            )
 
     def _extract_caption_transcript(self, url: str) -> Dict[str, any]:
         """Extract only YouTube-provided captions for one video.
@@ -207,27 +213,7 @@ class YouTubeAdapter:
         Returns:
             Video ID or None
         """
-        # Handle different YouTube URL formats
-        patterns = [
-            r'(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\n?#]+)',
-            r'youtube\.com\/watch\?.*v=([^&\n?#]+)',
-        ]
-        
-        for pattern in patterns:
-            match = re.search(pattern, url)
-            if match:
-                return match.group(1)
-        
-        # Try parsing with urlparse
-        parsed = urlparse(url)
-        if parsed.hostname in ['www.youtube.com', 'youtube.com']:
-            query = parse_qs(parsed.query)
-            if 'v' in query:
-                return query['v'][0]
-        elif parsed.hostname in ['youtu.be', 'www.youtu.be']:
-            return parsed.path.lstrip('/')
-        
-        return None
+        return youtube_video_id(url)
     
     def _process_transcript(self, transcript_data) -> Dict[str, any]:
         """Process raw transcript data.

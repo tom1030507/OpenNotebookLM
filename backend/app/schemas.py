@@ -5,6 +5,7 @@ from typing import Annotated, Optional, List, Dict, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 from app.utils.time import as_utc
+from app.utils.youtube import youtube_video_id
 
 # Every datetime this API emits has to carry a UTC designator: a designator-less
 # value such as "2026-08-13T09:00:00" is read as *local* time by ECMAScript, so a
@@ -524,6 +525,24 @@ class YouTubeUploadRequest(BaseModel):
     """Schema for YouTube upload request."""
     youtube_url: str = Field(..., min_length=1)
     title: Optional[str] = None
+
+    @field_validator("youtube_url")
+    @classmethod
+    def must_be_a_youtube_video(cls, youtube_url: str) -> str:
+        """Refuse an address that is not a video on YouTube itself.
+
+        Args:
+            youtube_url: Submitted address.
+
+        Returns:
+            The address without surrounding whitespace.
+
+        Raises:
+            ValueError: If the address points anywhere else.
+        """
+        if youtube_video_id(youtube_url) is None:
+            raise ValueError("must be the address of a YouTube video")
+        return youtube_url.strip()
 
 
 class URLBatchUploadRequest(BaseModel):
