@@ -38,7 +38,13 @@ jobs:
       - run: npm run build
         env:
           BACKEND_INTERNAL_URL: http://backend:8000
-      - run: npm audit --omit=dev --audit-level=critical
+      # What the image ships fails on anything rated high. Development packages
+      # never reach a user, but they run here and on contributors' machines.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=critical
+      - name: Audit the browser test packages
+        run: npm audit --audit-level=critical
+        working-directory: e2e
 
   launchers:
     strategy:
