@@ -477,7 +477,7 @@ def test_fourth_registration_from_one_client_ip_returns_429_with_retry_after():
     assert responses[-1].headers["Retry-After"] == "3600"
 
 
-def test_eleventh_login_for_one_username_returns_429_with_retry_after():
+def test_eleventh_login_for_one_username_returns_429_with_retry_after(instant_password_checks):
     """Password guesses are limited to ten per username per minute."""
     limiter = SlidingWindowRateLimiter()
     app.dependency_overrides[get_rate_limiter] = lambda: limiter
