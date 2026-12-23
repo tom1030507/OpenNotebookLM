@@ -410,7 +410,7 @@ for local development only.
 | Registration | 3 an hour per address |
 | Password change | 10 a minute per account |
 | Demo-account hint on the sign-in page | 120 a minute per address |
-| Importing sources (files, URLs, text, notes as sources) | 10 a minute and 2 at a time per account |
+| Importing sources (files, URLs, text, notes as sources, Git repositories) | 10 a minute and 2 at a time per account |
 | Questions | 30 a minute and 2 at a time per account |
 | Reports and data tables | 10 a minute and 2 at a time each, per account |
 | Flashcards and quizzes | 10 a minute and 2 at a time per account |
