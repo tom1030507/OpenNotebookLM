@@ -34,6 +34,10 @@ from app.routers.rate_limit import (
 )
 from app.services.rate_limit import SlidingWindowRateLimiter
 
+# The routes that hash or check a password are plain functions, which FastAPI
+# runs in its thread pool. bcrypt is slow on purpose, and on the event loop each
+# sign-in attempt, from anybody, would stop every other request for that long.
+
 router = APIRouter()
 logger = structlog.get_logger()
 
@@ -127,7 +131,7 @@ async def get_current_user_jwt(
     response_model=UserResponse,
     dependencies=[Depends(require_public_registration), Depends(limit_registration)],
 )
-async def register(
+def register(
     user_data: UserRegister,
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
@@ -174,7 +178,7 @@ async def register(
     response_model=TokenResponse,
     dependencies=[Depends(limit_login)],
 )
-async def login(
+def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
@@ -227,7 +231,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/auth/password", response_model=TokenResponse)
-async def change_password(
+def change_password(
     change: PasswordChange,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -359,7 +363,7 @@ async def delete_api_key(
     response_model=DemoAccountResponse,
     dependencies=[Depends(limit_demo_account_lookup)],
 )
-async def get_demo_account(
+def get_demo_account(
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service),
     settings: Settings = Depends(get_settings),

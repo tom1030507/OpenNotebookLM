@@ -1,7 +1,9 @@
 """Tests for the authentication API."""
+import asyncio
 import hashlib
 from datetime import datetime, timedelta, timezone
 
+import bcrypt
 import jwt
 import pytest
 from fastapi import FastAPI
@@ -52,6 +54,19 @@ app.dependency_overrides[get_rate_limiter] = lambda: disabled_rate_limiter
 Base.metadata.create_all(bind=engine)
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def instant_password_checks(monkeypatch):
+    """Refuse every password without hashing, for tests that send hundreds.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+
+    Returns:
+        None.
+    """
+    monkeypatch.setattr(bcrypt, "checkpw", lambda password, hashed_password: False)
 
 
 def register(username, password="correct-horse", email=None):
@@ -207,6 +222,73 @@ def test_token_rejects_an_unknown_username():
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Incorrect username or password"
+
+
+@pytest.mark.parametrize("username", ["nobody-by-this-name", "switched-off", "present"])
+def test_every_refused_sign_in_verifies_one_password_hash(monkeypatch, username):
+    """Skipping bcrypt answers faster, which tells a caller who has an account."""
+    if username != "nobody-by-this-name":
+        register(username)
+    if username == "switched-off":
+        with TestingSessionLocal() as db:
+            db.query(User).filter(User.username == username).one().is_active = False
+            db.commit()
+    checked = []
+    real_checkpw = bcrypt.checkpw
+
+    def counting_checkpw(password, hashed_password):
+        checked.append(hashed_password)
+        return real_checkpw(password, hashed_password)
+
+    monkeypatch.setattr(bcrypt, "checkpw", counting_checkpw)
+
+    assert get_token(username, "wrong-password").status_code == 401
+    assert len(checked) == 1
+    # The work factor sets the time, so it has to match a real account's.
+    assert checked[0][:7] == bcrypt.gensalt()[:7]
+
+
+def test_hashing_a_password_does_not_hold_up_other_requests(monkeypatch):
+    """bcrypt on the event loop would stall the whole API for each sign-in."""
+    on_the_event_loop = []
+
+    def watch(name):
+        real = getattr(bcrypt, name)
+
+        def watched(*args):
+            try:
+                asyncio.get_running_loop()
+                on_the_event_loop.append(name)
+            except RuntimeError:
+                on_the_event_loop.append(None)
+            return real(*args)
+
+        monkeypatch.setattr(bcrypt, name, watched)
+
+    watch("checkpw")
+    watch("hashpw")
+
+    register("off-the-loop")
+    token = get_token("off-the-loop").json()["access_token"]
+    client.post(
+        "/api/auth/password",
+        json={"current_password": "correct-horse", "new_password": "another-horse"},
+        headers={"Authorization": "Bearer %s" % token},
+    )
+
+    # One hash to register, one check to sign in, one of each to change it.
+    assert on_the_event_loop == [None] * 4
+
+
+def test_registering_a_name_taken_in_the_meantime_is_refused(monkeypatch):
+    """Two registrations can both look before either one is stored."""
+    register("taken-meanwhile")
+    monkeypatch.setattr("app.services.auth.find_account", lambda *args: None)
+
+    response = register("taken-meanwhile")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "That username or email is already registered"
 
 
 def test_personal_api_key_can_be_created_with_a_jwt():
@@ -410,7 +492,7 @@ def test_eleventh_login_for_one_username_returns_429_with_retry_after():
     assert 55 <= int(responses[-1].headers["Retry-After"]) <= 60
 
 
-def test_people_behind_one_address_do_not_share_a_sign_in_allowance():
+def test_people_behind_one_address_do_not_share_a_sign_in_allowance(instant_password_checks):
     """#232: behind the bundled frontend every browser has the same address,
     so one person's attempts must not lock out everybody else."""
     limiter = SlidingWindowRateLimiter()
@@ -427,7 +509,7 @@ def test_people_behind_one_address_do_not_share_a_sign_in_allowance():
     assert {response.status_code for response in others} == {401}
 
 
-def test_one_address_still_has_a_ceiling_across_usernames():
+def test_one_address_still_has_a_ceiling_across_usernames(instant_password_checks):
     """Spreading guesses over many usernames is bounded per address."""
     limiter = SlidingWindowRateLimiter()
     app.dependency_overrides[get_rate_limiter] = lambda: limiter
@@ -440,7 +522,7 @@ def test_one_address_still_has_a_ceiling_across_usernames():
     assert responses[-1].status_code == 429
 
 
-def test_a_blocked_address_cannot_use_up_the_limiter_for_everyone():
+def test_a_blocked_address_cannot_use_up_the_limiter_for_everyone(instant_password_checks):
     """Every scope shares one bounded limiter, so refusals must cost nothing."""
     limiter = SlidingWindowRateLimiter(max_keys=150)
     app.dependency_overrides[get_rate_limiter] = lambda: limiter
