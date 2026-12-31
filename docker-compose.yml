@@ -129,6 +129,21 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    # Without a probe, compose up --wait can return before Next.js accepts requests.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/login')
+          .then(response => process.exit(response.ok ? 0 : 1))
+          .catch(() => process.exit(1))
+      start_period: 15s
+      start_interval: 2s
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - opennotebook
     restart: unless-stopped

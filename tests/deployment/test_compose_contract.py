@@ -283,6 +283,8 @@ class ComposeContractTests(unittest.TestCase):
                     "http://localhost:3000",
                 )
                 self.assertIn("/readyz", " ".join(backend["healthcheck"]["test"]))
+                self.assertIn("healthcheck", frontend)
+                self.assertIn("/login", " ".join(frontend["healthcheck"]["test"]))
                 self.assertEqual(
                     frontend["environment"]["BACKEND_INTERNAL_URL"],
                     "http://backend:8000",
